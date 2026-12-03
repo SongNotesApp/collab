@@ -9,7 +9,7 @@ ui_nodes() {
   # a dump fails ("could not get idle state") while the app keeps redrawing; never read an old one
   ad shell rm -f /sdcard/ui.xml
   ad shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -v "dumped to" >&2
-  ad shell cat /sdcard/ui.xml 2>/dev/null | perl -ne| perl -ne '
+  ad shell cat /sdcard/ui.xml 2>/dev/null | perl -ne '
     while (/<node ([^>]*)>/g) {
       my $a = $1;
       my ($t) = $a =~ / text="([^"]*)"/; my ($d) = $a =~ /content-desc="([^"]*)"/;
