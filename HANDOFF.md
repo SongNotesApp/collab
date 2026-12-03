@@ -2,6 +2,36 @@
 
 Running notes, newest first.
 
+## 2026-12-02: C4 done: permissions, overrides, consent and "why"
+
+- What changed:
+  - [weirdnet-songnotes 0.4.0](https://crates.io/crates/weirdnet-songnotes) adds `Can`, `Grant`, `Revoke` and `Decline` to the protocol. The project view now carries the caller's consent questions, their grants and their rights with reasons. `sign_grant` and `why_lines` are new.
+  - `collab-core`:
+    - Overrides: `set_override` replaces any earlier override for the same person and permission. `clear_override` and `override_for` go with it.
+    - Consent: a saved consent queue (at most 32 open questions per person per project). `can` uses up a once-only consent when `act` is set.
+    - Grants and revocations come only from the audio's owner. The host checks that the transport-proven caller is the owner; it cannot sign for anyone else.
+    - New: `grants_of`, `rights_of`, `who_records_whom`, and `Net::{can, grant, revoke, decline}`.
+  - `collab-desktop` has a Permissions tab (Ctrl+4):
+    - Consent questions, answered with Allow once, Always, "Always, all my streams" or Decline. In that tab, Ctrl+A answers Always, Ctrl+O Allow once and Ctrl+D Decline.
+    - The consent you gave, each with Revoke (Ctrl+R takes back the first).
+    - A guest sees their rights in the project, with a "?" that says why.
+    - The host sees per-person override chips (click to cycle allow, deny, role default), with "?" for each.
+    - The host also sees who may record whom and the role-defaults matrix.
+  - `examples/stage.rs` is a stand-in stage app for scripts. It uses the SDK client only and asks `Can` every 0.5 s.
+- Checks:
+  - fmt, clippy `-D warnings` and tests. `tests/consent.rs` runs on loopback with an SDK-only stage app:
+    - Recording needs the owner's consent and asking queues the question. The host cannot answer for her.
+    - Always for one stream allows only that stream. Someone replaying her grant is refused with `not-owner`.
+    - Once is used up by the take. Decline empties the queue. Revoking the always grant makes the next decision say no.
+    - A member override shows the same way to the stage app's `Can` and in the view any app reads. The first reason names the rule and who set it. Replacing and clearing an override both work.
+  - `scripts/virtual/run-permissions.sh OUT` drives a host, a guest and the stage example in a private Xvfb (env -i, private XDG_RUNTIME_DIR). All 17 checks pass:
+    - A click on stream.record for the stage app sets allow, and the stage app sees "needs owner's consent".
+    - In the guest window, Ctrl+A says Always; the stage app sees "allowed". Ctrl+R revokes, and the stage app needs consent again.
+    - The host's "?" logs "a rule for this person allows it (rule …, set by you)". A second click sets deny, and the stage app sees "denied | a rule for this person denies it".
+- Known gaps:
+  - Grants signed on a guest's node and accepted by the host are not in the audit. weirdnet-collab 0.1 logs only grants made on the host. Adding owner-signed audit entries for them is a weirdnet-collab change for later.
+  - Chips are asked with no audio named, so a gated permission the person otherwise has reads "with the owner's consent".
+
 ## 2026-12-02: C3 done: people, roles, presence across apps, the audit view
 
 - What changed:
