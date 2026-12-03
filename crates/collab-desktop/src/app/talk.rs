@@ -180,7 +180,8 @@ impl Collab {
         }
         main = main.child(row);
         if let Some(e) = t.mic_error() {
-            main = main.child(div().text_sm().text_color(rgb(DIM)).child(format!("No mic ({e}); you can listen.")));
+            let line = if e.contains("no audio") { "No mic found; you can listen.".to_string() } else { format!("The mic did not open ({e}); you can listen.") };
+            main = main.child(div().text_sm().text_color(rgb(DIM)).child(line));
         }
         main
     }
