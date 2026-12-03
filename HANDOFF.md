@@ -2,6 +2,21 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C7 the Android app
+
+- What changed:
+  - `collab_core::driver::Driver`: the app's loop and state without a UI (the same rounds as the desktop), with `screen()`, `take_notices()` for system notifications, and one method per action. `text` and `paths` moved from the desktop into collab-core. `talk::echo_pair()` plays back what it hears, for measuring. Contact links now carry `link_addrs`, as join links do.
+  - `crates/collab-bridge` (flutter_rust_bridge 2.13, package `collab_bridge`): mirror structs and calls. `screen_if_changed()` lets the app redraw only on a change, which keeps it idle. Without it, `uiautomator` could never dump the tree, and nothing redrew for no reason.
+  - `app/`: Flutter, with tabs for Contacts, Projects, Project and Chat; the mic button in the thumb zone and push to talk; notifications; a microphone foreground service; a Wi-Fi multicast lock; share; `weirdnet-songnotes://` and `weirdnet-contact://` deep links. Details are in [docs/android.md](docs/android.md).
+  - `crates/collab-core/examples/peer.rs`: a scripted peer on the driver (stdin commands), whose clicks time the voice round trip. `scripts/android/run-phone.sh` and `ui.sh`: the C7 check on a headless emulator or (`PHONE=1`) a phone over USB, all over adb forward and reverse.
+- Checks:
+  - `tests/driver.rs` covers two drivers on loopback (link and approve, consent Always, message request then trust, a DM, a mention, an invite card, muted start, unmute heard, host mute), plus contact links carrying link addresses. `collab-bridge/tests/api.rs` passes. Dart: 12 widget tests, and `flutter analyze` is clean.
+  - Emulator (headless, `env -i`), five passing runs of the whole acceptance: link made and approved from the join notification; consent answered Always and then Allowed; contact added by deep link; a DM each way with a notification; talk. The round trip was 109, 119 or 139 ms, the same for every click within a run (21–37 clicks per run). The loopback baseline is 119 ms.
+  - Builds: the arm64 release APK (34.4 MB) and `cargo build --release -p collab-desktop`. Nothing released.
+- Known limits:
+  - No real phone yet. Device audio latency, echo on the speaker, discovery on phone Wi-Fi and NAT are all unverified. The emulator has no audio.
+  - The desktop still runs its own loop; moving it onto the driver is next for it. Every change to `src/api` needs `flutter_rust_bridge_codegen generate` and then `cargo fmt`. 10473fb went out without the second step and failed CI; fixed in 19faa46.
+
 ## 2026-12-03: C6 talkback
 
 - What changed:

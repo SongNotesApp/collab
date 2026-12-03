@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +21,8 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var pendingPermissions: MethodChannel.Result? = null
     private var initialLink: String? = null
+    // Wi-Fi drops multicast without a lock, and local discovery (mDNS) needs it.
+    private var multicast: WifiManager.MulticastLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Load the Rust library through the JVM so its JNI entry points are bound, then hand it the Context.
@@ -27,6 +30,15 @@ class MainActivity : FlutterActivity() {
         nativeInit(applicationContext)
         initialLink = intent?.dataString
         super.onCreate(savedInstanceState)
+        multicast = (applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager)
+            ?.createMulticastLock("songnotes-collab")
+            ?.apply { setReferenceCounted(false); acquire() }
+    }
+
+    override fun onDestroy() {
+        multicast?.takeIf { it.isHeld }?.release()
+        multicast = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

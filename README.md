@@ -6,6 +6,8 @@ The control app for SongNotes collaboration: projects, sessions, share links, pe
 
 - `crates/collab-core`: all behaviour; no UI and no platform code.
 - `crates/collab-desktop`: the GPUI window (binary `collab`), a thin layer over collab-core.
+- `crates/collab-bridge` and `app/`: the Android app (Flutter over flutter_rust_bridge, driven by `collab_core::driver`); see [docs/android.md](docs/android.md).
+- `scripts/android`: the phone check on a headless emulator or a phone over USB.
 - `scripts/virtual`: GUI checks that run only in a virtual X server.
 - `vendor/libp2p-swarm`: see [vendor/README.md](vendor/README.md).
 
@@ -15,7 +17,9 @@ The control app for SongNotes collaboration: projects, sessions, share links, pe
 
 Permissions (Ctrl+4): the host clicks a person, then a permission to cycle allow, deny or the role default; "?" says why. Whoever owns the audio answers consent questions there (Ctrl+A always, Ctrl+O once, Ctrl+D no) and can revoke. To try consent without a stage app, `cargo run -p collab-core --example stage -- 'LINK' OWNER_ID guitar` asks to record OWNER_ID's guitar every half second. The virtual checks are `scripts/virtual/run-join.sh OUT` and `scripts/virtual/run-permissions.sh OUT`.
 
-Status: C1 (the permission model, in [weirdnet-collab](https://crates.io/crates/weirdnet-collab) and [weirdnet-songnotes](https://crates.io/crates/weirdnet-songnotes)), C2 (projects, share links with QR codes, joining with host approval), C3 (people, roles, presence across apps, the audit view) C4 (the Permissions tab: overrides, consent once or always, revoke, and "?" for why), C4b (chat and contacts), C5 (stage apps rely on this app) and C6 (talkback) are done. No releases yet.
+Status: C1 (the permission model, in [weirdnet-collab](https://crates.io/crates/weirdnet-collab) and [weirdnet-songnotes](https://crates.io/crates/weirdnet-songnotes)), C2 (projects, share links with QR codes, joining with host approval), C3 (people, roles, presence across apps, the audit view) C4 (the Permissions tab: overrides, consent once or always, revoke, and "?" for why), C4b (chat and contacts), C5 (stage apps rely on this app), C6 (talkback) and C7 (the Android app) are done. No releases yet.
+
+Phone: build and install with the steps in [docs/android.md](docs/android.md). `scripts/android/run-phone.sh` runs the whole C7 check on a headless emulator (or `PHONE=1` on a phone over USB) against the scripted peer `cargo run -p collab-core --example peer`, and prints the measured talkback round trip.
 
 Chat (Ctrl+5, or Ctrl+T to write): Enter sends; `@` and four characters from the start or end of someone's id mentions them, and the window tells them once. Everyone with chat rights can react; the author or the host can delete (the message keeps its place). The virtual check is `scripts/virtual/run-chat.sh OUT`.
 
