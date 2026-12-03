@@ -2,7 +2,7 @@
 //! message requests, the contact list with presence, trust and block, a conversation with
 //! delivery states, invite cards with Join, and inviting a contact to a project you host.
 use super::*;
-use collab_core::social::{invite_link, save_contacts};
+use collab_core::social::{invite_link, invite_title, save_contacts};
 use weirdnet_contacts::{Body, ContactLink, ContactState, Delivery, DirectInvite, Presence, PresenceInfo, PresenceView, SessionHint};
 
 fn delivery_word(d: Delivery) -> &'static str {
@@ -80,7 +80,11 @@ impl Collab {
                 let line = match &e.msg.body {
                     Body::Text(t) if conv.request => format!("request: {who}: {t}"),
                     Body::Text(t) => format!("dm: {who}: {t}"),
-                    Body::Invite(i) => format!("invite: {who} invited you to {} as {}", i.project, role_name(&RoleId::new(i.role.as_str()))),
+                    Body::Invite(i) => format!(
+                        "invite: {who} invited you to {} as {}",
+                        invite_title(i).unwrap_or(&i.project),
+                        role_name(&RoleId::new(i.role.as_str()))
+                    ),
                 };
                 self.say(line);
             }
@@ -129,6 +133,9 @@ impl Collab {
                 },
                 move |this, r, _| {
                     let v = r.unwrap_or(Some(PresenceView { state: Presence::Offline, detail: None }));
+                    if this.log && this.presences.get(&u) != Some(&v) {
+                        println!("collab: presence: {} {}", this.contact_name(&u), presence_word(Some(&v)));
+                    }
                     this.presences.insert(u, v);
                 },
             );
@@ -160,6 +167,7 @@ impl Collab {
                 Ok(()) => {
                     self.say(format!("contact: added {}", if link.name.is_empty() { short_id(&link.user) } else { link.name.clone() }));
                     self.contact = Some(link.user.clone());
+                    self.ui.focus = Focus::Dm;
                     self.refresh_contacts(cx);
                 }
                 Err(e) => self.say(format!("contact: {e}")),
@@ -180,7 +188,10 @@ impl Collab {
     fn invite(&mut self, project: ProjectId, peer: UserId, cx: &mut Context<Self>) {
         let (net, shared, pid) = (self.net.clone(), self.shared.clone(), project.clone());
         self.net_task(cx, async move { net.invite_contact(&shared, &pid, &peer, EDITOR, now_ms()).await }, move |this, r, _| match r {
-            Ok(_) => this.say(format!("invite: sent for {project}")),
+            Ok(_) => {
+                let title = this.shared.read(|l| l.entry(&project).map(|e| e.title.clone())).unwrap_or_else(|| project.to_string());
+                this.say(format!("invite: sent for {title}"))
+            }
             Err(e) => this.say(format!("invite: not sent: {e}")),
         });
     }
@@ -410,11 +421,13 @@ impl Collab {
                     let expired = card.expires_ms.is_some_and(|x| x <= now);
                     let line = format!(
                         "Invite to {} as {}{}",
-                        card.project,
+                        invite_title(card).map(|t| format!("{t} ({})", card.project)).unwrap_or_else(|| card.project.clone()),
                         role_name(&RoleId::new(card.role.as_str())),
                         if expired { " (expired)" } else { "" }
                     );
-                    let mut d = div().flex().flex_row().gap_2().items_center().child(div().text_sm().text_color(rgb(OK_TEXT)).child(line));
+                    // Join first, so it stays put whatever the project is called.
+                    let mut d = div().flex().flex_row().gap_2().items_center();
+                    let text = div().text_sm().text_color(rgb(OK_TEXT)).child(line);
                     let joined = self.shared.read(|l| l.entry(&ProjectId::new(card.project.as_str())).is_some());
                     if !mine && !expired && !joined && invite_link(&e.msg.from, card).is_some() {
                         let (from, card) = (e.msg.from.clone(), card.clone());
@@ -424,7 +437,7 @@ impl Collab {
                     } else if joined && !mine {
                         d = d.child(div().text_xs().text_color(rgb(DIM)).child("you are in"));
                     }
-                    d
+                    d.child(text)
                 }
             };
             main = main.child(div().flex().flex_col().gap(px(2.0)).py_1().border_b_1().border_color(rgb(LINE)).child(head).child(body));

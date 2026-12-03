@@ -75,7 +75,13 @@ pub fn save_contacts(c: &Contacts, path: &Path) -> Result<(), LibError> {
     Ok(())
 }
 
-/// What a direct invite card says to open: the project, and the invite to redeem (in the note).
+/// The project title a card carries after the invite id, if any.
+pub fn invite_title(inv: &DirectInvite) -> Option<&str> {
+    inv.note.split_once(' ').map(|(_, t)| t.trim()).filter(|t| !t.is_empty())
+}
+
+/// What a direct invite card says to open: the project, and the invite to redeem. The note is the
+/// invite id, then the project title.
 pub fn invite_link(from: &UserId, inv: &DirectInvite) -> Option<JoinLink> {
     let invite = inv.note.split_whitespace().next().filter(|i| i.starts_with('i'))?;
     Some(JoinLink::new(ProjectId::new(inv.project.as_str()), RecordId::new(invite)).with_host(from.clone()))
@@ -152,8 +158,9 @@ impl Net {
     /// a card in your conversation with them.
     pub async fn invite_contact(&self, shared: &Shared, project: &ProjectId, peer: &UserId, role: &str, now: i64) -> Result<MessageId, JoinError> {
         let link = shared.write(|l| l.invite_contact(project, peer, role, INVITE_TTL_MS, now))?;
-        let card =
-            DirectInvite { project: project.to_string(), role: role.into(), note: link.invite.to_string(), expires_ms: Some(now + INVITE_TTL_MS) };
+        let title: String = shared.read(|l| l.entry(project).map(|e| e.title.clone())).unwrap_or_default().chars().take(150).collect();
+        let note = format!("{} {title}", link.invite).trim().to_string();
+        let card = DirectInvite { project: project.to_string(), role: role.into(), note, expires_ms: Some(now + INVITE_TTL_MS) };
         let id = shared.contacts().compose(peer, Body::Invite(card), now).map_err(|e| JoinError::Refused(e.to_string()))?;
         shared.touch();
         match self.exchange(shared, peer).await {

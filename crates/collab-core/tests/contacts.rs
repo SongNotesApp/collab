@@ -125,6 +125,7 @@ async fn contacts_presence_messages_and_invites() {
         .find_map(|e| if let Body::Invite(i) = &e.msg.body { Some(i.clone()) } else { None })
         .expect("invite card");
     assert_eq!(card.project, pid.to_string());
+    assert_eq!(collab_core::social::invite_title(&card), Some("Jam"));
     let st = bob.net.accept_invite(&bob.shared, &a, &card, now_ms()).await.unwrap();
     assert!(matches!(st, Standing::Member { .. }), "{st:?}");
     // The card works for Bob only.

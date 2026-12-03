@@ -303,6 +303,10 @@ impl Collab {
             Action::Contacts => {
                 self.contacts_open = !self.contacts_open;
                 if self.contacts_open {
+                    self.ui.focus = Focus::AddContact;
+                    if self.log {
+                        println!("collab: contact link: {}", self.my_contact_link().to_uri());
+                    }
                     self.refresh_contacts(cx);
                 }
             }
