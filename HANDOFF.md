@@ -2,6 +2,23 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C5 the collab app answers for stage apps
+
+- What changed:
+  - [weirdnet-songnotes 0.8.0](https://crates.io/crates/weirdnet-songnotes) (`stage`, `local`, `Req::Cert`) and weirdnet-collab 0.3.
+  - `collab-core`:
+    - The host signs stage certificates (`Req::Cert`, from `view_for`).
+    - `local::Answerer` serves `/songnotes/local` to the apps listed in the owner-only registry. `View` returns the fresh view and the host's certificate (made here for a hosted project; fetched from the host for a joined one and cached until the rights change), and reports the stage app's presence to the host. `Open` and `Status` wait in `Net::local_events`.
+    - `Net::start_with(…, Some(registry))`.
+    - The user's key never leaves this app.
+  - Desktop:
+    - Lists itself in the registry (`SONGNOTES_REGISTRY`, default `$XDG_RUNTIME_DIR/songnotes/instances`).
+    - A stage app's Open selects the project, goes to the panel's tab (People, Chat; Settings and Stage go to Permissions) and comes to the front.
+    - Status lines show under People.
+- Checks:
+  - `tests/local.rs`: hosted and joined projects, the host's certificate for the guest, presence at the host, the stored certificate after the collab app is gone, Open and Status, a stranger refused.
+  - End to end with real windows: the drum machine's `scripts/virtual/run-collab.sh` (25/25).
+
 ## 2026-12-03: C4b done: project chat, contacts and direct messages, inviting a contact
 
 - What changed:
