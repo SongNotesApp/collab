@@ -96,12 +96,14 @@ class HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void refresh() {
-    final next = be.screen();
+    final next = be.screenIfChanged();
     for (final n in be.takeNotices()) {
       // ignore: avoid_print
       print('CB notice: ${n.kind}: ${n.title}: ${n.body}');
       widget.platform.notify(n.key.hashCode & 0x7fffffff, n.title, n.body);
     }
+    // nothing changed: no redraw, so the app stays idle between changes
+    if (next == null) return;
     if (next.message != lastMessage) {
       lastMessage = next.message;
       // ignore: avoid_print

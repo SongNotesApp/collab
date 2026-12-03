@@ -27,3 +27,9 @@ pub fn start(cfg: Config, devices: Option<Box<dyn FnOnce() -> Result<Devices, St
 pub fn driver() -> Result<Arc<Driver>, String> {
     DRIVER.get().cloned().ok_or_else(|| "not started".to_string())
 }
+
+/// The screen `screen_if_changed` last returned.
+pub fn last_screen() -> &'static std::sync::Mutex<Option<collab_core::driver::Screen>> {
+    static LAST: std::sync::Mutex<Option<collab_core::driver::Screen>> = std::sync::Mutex::new(None);
+    &LAST
+}

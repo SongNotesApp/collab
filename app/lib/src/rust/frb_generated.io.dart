@@ -40,6 +40,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QrImage dco_decode_box_autoadd_qr_image(dynamic raw);
 
   @protected
+  Screen dco_decode_box_autoadd_screen(dynamic raw);
+
+  @protected
   StartOptions dco_decode_box_autoadd_start_options(dynamic raw);
 
   @protected
@@ -126,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QrImage? dco_decode_opt_box_autoadd_qr_image(dynamic raw);
 
   @protected
+  Screen? dco_decode_opt_box_autoadd_screen(dynamic raw);
+
+  @protected
   PersonRow dco_decode_person_row(dynamic raw);
 
   @protected
@@ -185,6 +191,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrImage sse_decode_box_autoadd_qr_image(SseDeserializer deserializer);
+
+  @protected
+  Screen sse_decode_box_autoadd_screen(SseDeserializer deserializer);
 
   @protected
   StartOptions sse_decode_box_autoadd_start_options(
@@ -281,6 +290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QrImage? sse_decode_opt_box_autoadd_qr_image(SseDeserializer deserializer);
 
   @protected
+  Screen? sse_decode_opt_box_autoadd_screen(SseDeserializer deserializer);
+
+  @protected
   PersonRow sse_decode_person_row(SseDeserializer deserializer);
 
   @protected
@@ -348,6 +360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_qr_image(QrImage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_screen(Screen self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_start_options(
@@ -466,6 +481,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_qr_image(
     QrImage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_screen(
+    Screen? self,
     SseSerializer serializer,
   );
 

@@ -24,6 +24,9 @@ export 'package:collab_app/src/rust/api.dart'
 /// fake. Dart holds no rules: every decision is the Rust driver's.
 abstract class CollabBackend {
   Screen screen();
+
+  /// The screen, or null when nothing changed since the last call.
+  Screen? screenIfChanged();
   List<Notice> takeNotices();
   void select(String? project);
   void openConversation(String? user);
@@ -57,6 +60,8 @@ abstract class CollabBackend {
 class RustBackend implements CollabBackend {
   @override
   Screen screen() => api.screen();
+  @override
+  Screen? screenIfChanged() => api.screenIfChanged();
   @override
   List<Notice> takeNotices() => api.takeNotices();
   @override

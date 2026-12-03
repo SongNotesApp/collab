@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2089180029;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2099444914;
 
 // Section: executor
 
@@ -483,6 +483,28 @@ fn wire__crate__api__screen_impl(
             deserializer.end();
             transform_result_sse::<_, String>((move || {
                 let output_ok = crate::api::screen()?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__screen_if_changed_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "screen_if_changed",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::screen_if_changed()?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -1094,6 +1116,17 @@ impl SseDecode for Option<crate::api::QrImage> {
     }
 }
 
+impl SseDecode for Option<crate::api::Screen> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::Screen>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::PersonRow {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1343,8 +1376,8 @@ fn pde_ffi_dispatcher_primary_impl(
         14 => wire__crate__api__react_impl(port, ptr, rust_vec_len, data_len),
         15 => wire__crate__api__revoke_grant_impl(port, ptr, rust_vec_len, data_len),
         17 => wire__crate__api__say_chat_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__send_text_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__start_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__send_text_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__start_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1367,15 +1400,16 @@ fn pde_ffi_dispatcher_sync_impl(
         12 => wire__crate__api__open_conversation_impl(ptr, rust_vec_len, data_len),
         16 => wire__crate__api__revoke_link_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__screen_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__select_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__set_deaf_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__set_mic_muted_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__set_pressed_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__set_push_to_talk_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__set_role_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__set_volume_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__show_link_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__take_notices_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__screen_if_changed_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__select_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__set_deaf_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__set_mic_muted_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__set_pressed_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__set_push_to_talk_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__set_role_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__set_volume_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__show_link_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__take_notices_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1989,6 +2023,16 @@ impl SseEncode for Option<crate::api::QrImage> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::QrImage>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::Screen> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::Screen>::sse_encode(value, serializer);
         }
     }
 }

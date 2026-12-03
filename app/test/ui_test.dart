@@ -7,6 +7,8 @@ import 'package:collab_app/platform.dart';
 
 /// A backend that records calls and holds a little state, so the UI is tested without the engine.
 class FakeBackend implements CollabBackend {
+  @override
+  Screen? screenIfChanged() => screen();
   final List<String> calls = [];
   bool muted = true;
   bool ptt = false;

@@ -347,6 +347,19 @@ pub fn screen() -> Result<Screen, String> {
     Ok(screen_of(host::driver()?.screen()))
 }
 
+/// What to draw, or none when nothing changed since the last call. Polling with this redraws only
+/// on a change, which keeps the app idle (and lets accessibility tools read it) between changes.
+#[frb(sync)]
+pub fn screen_if_changed() -> Result<Option<Screen>, String> {
+    let now = host::driver()?.screen();
+    let mut last = host::last_screen().lock().map_err(|_| "screen lock".to_string())?;
+    if last.as_ref() == Some(&now) {
+        return Ok(None);
+    }
+    *last = Some(now.clone());
+    Ok(Some(screen_of(now)))
+}
+
 /// The notices since the last call.
 #[frb(sync)]
 pub fn take_notices() -> Result<Vec<Notice>, String> {

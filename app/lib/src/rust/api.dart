@@ -16,6 +16,10 @@ Future<String> start({required StartOptions opts}) =>
 /// What to draw now.
 Screen screen() => RustLib.instance.api.crateApiScreen();
 
+/// What to draw, or none when nothing changed since the last call. Polling with this redraws only
+/// on a change, which keeps the app idle (and lets accessibility tools read it) between changes.
+Screen? screenIfChanged() => RustLib.instance.api.crateApiScreenIfChanged();
+
 /// The notices since the last call.
 List<Notice> takeNotices() => RustLib.instance.api.crateApiTakeNotices();
 
