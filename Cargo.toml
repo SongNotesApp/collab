@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/collab-core", "crates/collab-desktop"]
+members = ["crates/collab-core", "crates/collab-desktop", "crates/collab-bridge"]
 
 [workspace.package]
 version = "0.0.1"
@@ -34,6 +34,8 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+# flutter_rust_bridge's attribute macros test this cfg
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"

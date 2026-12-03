@@ -253,7 +253,7 @@ pub struct DmLine {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationScreen {
-    pub with: String,
+    pub peer: String,
     pub name: String,
     pub request: bool,
     pub trusted: bool,
@@ -274,8 +274,9 @@ pub struct Screen {
     pub project: Option<ProjectScreen>,
     pub contacts: Vec<ContactRow>,
     pub conversation: Option<ConversationScreen>,
-    /// Your contact link.
+    /// Your contact link and its QR code.
     pub contact_link: String,
+    pub contact_qr: Option<QrImage>,
     /// Who the presence directory lists as online.
     pub online: Vec<String>,
 }
@@ -1560,7 +1561,7 @@ impl Driver {
                 .unwrap_or_default();
             let trusted = snap.book.get(&u).is_some_and(|c| c.state == ContactState::Trusted);
             ConversationScreen {
-                with: u.to_string(),
+                peer: u.to_string(),
                 name: self.name_of(&u),
                 request: conv.is_some_and(|c| c.request),
                 trusted,
@@ -1577,6 +1578,7 @@ impl Driver {
             projects,
             contacts,
             conversation,
+            contact_qr: Qr::new(&self.contact_link()).ok().map(|q| QrImage { width: q.width as u32, dark: q.dark }),
             contact_link: self.contact_link(),
             online: self.shared.online().into_iter().filter(|o| o.user != me).map(|o| o.name).collect(),
         }

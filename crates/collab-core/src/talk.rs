@@ -147,6 +147,82 @@ impl AudioSource for LoopSource {
     }
 }
 
+type EchoSlot = Arc<Mutex<Option<weirdnet_audio_engine::CaptureFn>>>;
+
+/// The capture half of [`echo_pair`].
+pub struct EchoSource(EchoSlot);
+
+/// The output half of [`echo_pair`].
+pub struct EchoSink(EchoSlot);
+
+/// A pair of test "devices" that play back what you hear: the output renders 10 ms at a time in
+/// real time and hands each block straight to the capture side, so others hear their own voice
+/// come back. For measuring the talkback round trip on a device with no audio (an emulator):
+/// `COLLAB_MIC=echo`, or the phone app's echo mic.
+pub fn echo_pair() -> (EchoSource, EchoSink) {
+    let slot: EchoSlot = Arc::new(Mutex::new(None));
+    (EchoSource(slot.clone()), EchoSink(slot))
+}
+
+impl AudioSource for EchoSource {
+    fn default_config(&self) -> Result<SinkConfig, weirdnet_audio_engine::SinkError> {
+        Ok(SinkConfig::new(SAMPLE_RATE, 1))
+    }
+
+    fn start(&mut self, config: SinkConfig, capture: weirdnet_audio_engine::CaptureFn) -> Result<SinkHandle, weirdnet_audio_engine::SinkError> {
+        *lock(&self.0) = Some(capture);
+        struct Clear(EchoSlot);
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                *lock(&self.0) = None;
+            }
+        }
+        Ok(SinkHandle::new(config, "echo", weirdnet_audio_engine::SinkStats::default(), Box::new(Clear(self.0.clone()))))
+    }
+}
+
+impl AudioSink for EchoSink {
+    fn default_config(&self) -> Result<SinkConfig, weirdnet_audio_engine::SinkError> {
+        Ok(SinkConfig::new(SAMPLE_RATE, 1))
+    }
+
+    fn start(&mut self, config: SinkConfig, mut render: weirdnet_audio_engine::RenderFn) -> Result<SinkHandle, weirdnet_audio_engine::SinkError> {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (slot, flag) = (self.0.clone(), stop.clone());
+        let ch = usize::from(config.channels.max(1));
+        let block = (config.sample_rate / 100) as usize;
+        std::thread::Builder::new()
+            .name("collab-echo".into())
+            .spawn(move || {
+                let (mut buf, mut mono) = (vec![0f32; block * ch], vec![0f32; block]);
+                let start = std::time::Instant::now();
+                let mut n = 0u64;
+                while !flag.load(Ordering::Relaxed) {
+                    render(&mut buf);
+                    for (m, f) in mono.iter_mut().zip(buf.chunks(ch)) {
+                        *m = f.iter().sum::<f32>() / ch as f32;
+                    }
+                    if let Some(c) = lock(&slot).as_mut() {
+                        c(&mono);
+                    }
+                    n += 1;
+                    let due = start + std::time::Duration::from_millis(n * 10);
+                    if let Some(d) = due.checked_duration_since(std::time::Instant::now()) {
+                        std::thread::sleep(d);
+                    }
+                }
+            })
+            .map_err(|e| weirdnet_audio_engine::SinkError::Backend(e.to_string()))?;
+        struct Stop(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        Ok(SinkHandle::new(config, "echo", weirdnet_audio_engine::SinkStats::default(), Box::new(Stop(stop))))
+    }
+}
+
 /// What the talkback panel shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TalkView {

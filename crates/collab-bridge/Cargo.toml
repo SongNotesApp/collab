@@ -1,0 +1,29 @@
+[package]
+# Underscore on purpose: cargokit (the Flutter build glue) looks for lib<package name>.so, and cargo writes the
+# library file with underscores, so a hyphenated package name builds but never reaches the APK.
+name = "collab_bridge"
+description = "SongNotes collab: the Rust side of the Android app (flutter_rust_bridge). A thin command and screen API over collab-core's driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+collab-core.workspace = true
+weirdnet-net.workspace = true
+tokio.workspace = true
+weirdnet-audio-engine = { workspace = true, features = ["cpal"] }
+flutter_rust_bridge = "=2.13.0"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+jni-sys = "0.3"
