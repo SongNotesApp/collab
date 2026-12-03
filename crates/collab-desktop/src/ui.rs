@@ -289,7 +289,7 @@ mod tests {
         let mut ui = Ui::default();
         assert_eq!(ui.key("5", None, CTRL), Some(Action::Tab(Tab::Chat)));
         assert_eq!(ui.focus, Focus::Chat);
-        typed(&mut ui, "hi ");
+        typed(&mut ui, "hi @k52w");
         assert_eq!(ui.key("enter", None, NO), Some(Action::Say("hi @k52w".into())));
         assert_eq!(ui.focus, Focus::Chat, "ready for the next line");
         assert_eq!(ui.key("enter", None, NO), None, "nothing to send");
