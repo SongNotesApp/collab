@@ -2,6 +2,30 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C4b done: project chat, contacts and direct messages, inviting a contact
+
+- What changed:
+  - [weirdnet-collab 0.2.0](https://crates.io/crates/weirdnet-collab) adds the `chat` module (signed messages, mentions, reactions, deletion that keeps the place) and closes the C4 audit gap. A grant or revocation signed on the owner's node now carries an audit entry the owner signs too, and the host checks it matches before logging it. [weirdnet-songnotes 0.5.0](https://crates.io/crates/weirdnet-songnotes) carries those entries and adds `Say`, `React`, `Unsay` and `Chat`.
+  - `collab-core`:
+    - Chat: `Library::{say, react, unsay, chat_since}` on the host, `Net::{say, react, unsay, pull_chat}` on a guest. The chat is saved with the library. A guest who is out drops it.
+    - Contacts (`social`): `Shared` holds a [weirdnet-contacts](https://crates.io/crates/weirdnet-contacts) book, and `Net` serves its protocol next to the collab one. New: `Net::{contact_link, add_contact, send_text, exchange, mark_read, presence_of, invite_contact, accept_invite}`.
+    - Presence: `publish_presence` and `refresh_online` use a [weirdnet-presence](https://crates.io/crates/weirdnet-presence) directory and leave out blocked identities. `Shared::ban` also bans in the contact book.
+    - The book is saved to `contacts.json` next to the library. `examples/presence_directory.rs` runs a directory for trying it.
+  - `collab-desktop`:
+    - A Chat tab (Ctrl+5, Ctrl+T writes). Mentions are announced once.
+    - A Contacts pane (Ctrl+K): your link with Copy and QR, an add field, who is online, message requests (Accept, Open, Block), contacts with presence, unread counts and Message, Block, Unblock, Remove.
+    - A conversation with delivery states, invite cards with Join, and "Invite as Editor to:" for projects you host.
+    - Every second it saves the book; every 2 s it sends what waits; every 10 s it asks trusted contacts for presence and catches up; every 20 s it publishes to the directory (`COLLAB_PRESENCE`).
+- Checks:
+  - fmt, clippy `-D warnings` and tests. `tests/chat.rs` covers mentions, reactions, deletion and a mute through an override. `tests/consent.rs` now checks that a guest-signed grant and its revocation are in the audit, signed by the owner. `tests/contacts.rs` runs on loopback:
+    - Reaching someone by contact link. An unknown sender is a request until trusted. Read receipts.
+    - Base presence for a stranger, detail for a trusted contact. Delivery queued while the peer is down, then sent.
+    - An invite card that only its contact can use. Blocking. A project ban refusing messages. A directory listing without the invisible, the blocked or yourself.
+  - Virtual checks (Xvfb, `env -i`, private XDG_RUNTIME_DIR): `run-chat.sh` 14/14, `run-contacts.sh` 19/19 (two windows and a directory: add by link, request, answer, read, online, invite card, Join), `run-join.sh` 19/19 and `run-permissions.sh` 17/17 re-run with the new tabs.
+- Known gaps:
+  - Names in requests are short ids until you trust the sender. A contact link carries a suggested name, a message does not.
+  - Presence for trusted contacts is asked node to node every 10 s; there is no push yet.
+
 ## 2026-12-02: C4 done: permissions, overrides, consent and "why"
 
 - What changed:
