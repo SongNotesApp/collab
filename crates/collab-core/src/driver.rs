@@ -1134,8 +1134,15 @@ impl Driver {
     // contacts
 
     /// Your contact link.
+    /// Your contact link. With `link_addrs` set it carries those (as join links do), so a phone
+    /// behind a forward or a NAT hands out an address others can dial.
     pub fn contact_link(&self) -> String {
-        self.net.contact_link(&self.name, true).to_uri()
+        let mut l = self.net.contact_link(&self.name, true);
+        if let Some(a) = self.link_addrs.as_ref().filter(|a| !a.is_empty()) {
+            let me = self.me();
+            l.addrs = a.iter().map(|x| if x.contains("/p2p/") { x.clone() } else { format!("{x}/p2p/{me}") }).collect();
+        }
+        l.to_uri()
     }
 
     fn add_contact_link(self: &Arc<Self>, link: &ContactLink) -> Result<(), String> {

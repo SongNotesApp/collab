@@ -14,7 +14,7 @@
 //!
 //! Commands: `create TITLE`, `link` (an Editor link for it), `approve` (everyone waiting),
 //! `answer [no]` (the first question for you, always or no), `contact` (print your contact link), `add LINK`, `join LINK`, `ask PERMISSION STREAM`
-//! (ask the host of the selected project about their audio), `dm TEXT` (to the first trusted
+//! (ask the host of the selected project about their audio), `accept` (trust the first message request), `dm TEXT` (to the first trusted
 //! contact), `say TEXT` (project chat), `unmute`, `mute`, `screen`, `quit`.
 use collab_core::driver::{Config, Devices, Driver};
 use collab_core::net::now_ms;
@@ -184,6 +184,16 @@ fn main() -> Result<(), String> {
                 match s.contacts.iter().find(|c| c.state == "trusted") {
                     Some(c) => println!("peer: dm {:?}", rt.block_on(d.send_text(&c.user, arg))),
                     None => println!("peer: dm: no trusted contact"),
+                }
+            }
+            "accept" => {
+                let s = d.screen();
+                match s.contacts.iter().find(|c| c.state == "request") {
+                    Some(c) => {
+                        d.accept_request(&c.user);
+                        println!("peer: accept {}", c.user);
+                    }
+                    None => println!("peer: accept: no request"),
                 }
             }
             "open" => {

@@ -140,3 +140,16 @@ fn two_phones_link_consent_contacts_mentions_invites_and_talk() {
     until("bob is forced off", || bob.screen().project.is_some_and(|p| p.talk.forced));
     pump.join().unwrap();
 }
+
+#[test]
+fn contact_links_carry_the_link_addresses() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let node = NodeConfig { listen: vec!["/ip4/127.0.0.1/tcp/0".parse().unwrap()], discovery: DiscoveryMode::Disabled, ..Default::default() };
+    let link_addrs = Some(vec!["/ip4/10.0.2.2/tcp/4111".to_string()]);
+    let cfg = Config { home: home("addrs"), name: Some("Desk".into()), node, directory: None, link_addrs, log: false };
+    let _g = rt.enter();
+    let d = Driver::start(cfg, rt.handle().clone(), None).unwrap();
+    let l = d.contact_link();
+    assert!(l.contains(&format!("addr=/ip4/10.0.2.2/tcp/4111/p2p/{}", d.me())), "{l}");
+    assert!(!l.contains("127.0.0.1"), "{l}");
+}
