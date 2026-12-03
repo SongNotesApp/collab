@@ -2,6 +2,33 @@
 
 Running notes, newest first.
 
+## 2026-12-03: CA the session transport and who may listen
+
+- What changed:
+  - weirdnet-songnotes 0.11.0 (released):
+    - `Here::peer` and `Req::Here { peer }`.
+    - `Req::Peers` / `Resp::Peers(Vec<PeerRight>)`, for `PEER_PERMISSIONS` (`route.connect`).
+    - `local::Req::Peers` with `local::peers_from`.
+    - `LocalView::host_addrs`.
+    - `stage::PeerGate`, which fails closed.
+    - The new fields are skipped when empty, so the 0.10 encoding (and the golden test) is unchanged.
+  - collab-core:
+    - `Library::decide`: a decision without side effects.
+    - `Shared::{note_here_as, user_of_peer, acting_for, peer_rights, session_project, set_session_project, may_control_transport, may_follow_transport}`.
+    - `HostService` takes `Here { peer }` and answers `Peers` (members only, `not-asked-for` otherwise).
+    - `Net::start_with` serves `TransportService` with `transport_authorizer`. `Net::transport()` returns it.
+    - The Answerer passes the stage app's peer to `Here`, fills `host_addrs` and answers local `Peers`.
+- Checks:
+  - `tests/session.rs`:
+    - Peers are vouched for.
+    - The guest's controller needs consent, then is allowed after the host's grant, with nothing queued.
+    - A wrong permission is refused.
+    - An engineer gets `transport.control` refused; as an editor the start rolls the host's transport.
+    - The host's drum machine stops it.
+    - A stranger is refused `not-member`.
+  - The whole workspace passes fmt, clippy and tests.
+- Not yet: stage apps use it (the drum machine's `--collab` mode following the session transport, and gating links with `PeerGate`). That is the next commit, in drummachine.
+
 ## 2026-12-03: C7 the Android app
 
 - What changed:

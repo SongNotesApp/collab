@@ -157,6 +157,11 @@ impl Library {
         self.saved.hosted.get(id)
     }
 
+    /// The projects you host.
+    pub fn hosted_ids(&self) -> Vec<ProjectId> {
+        self.saved.hosted.keys().cloned().collect()
+    }
+
     fn hosted_mut(&mut self, id: &ProjectId) -> Result<&mut Project, LibError> {
         if !self.saved.entries.contains_key(id) {
             return Err(LibError::UnknownProject);
@@ -404,6 +409,18 @@ impl Library {
             Standing::Member(_) => Ok(()),
             _ => Err(LibError::Collab(weirdnet_collab::Error::NotMember)),
         }
+    }
+
+    /// `who`'s decision for `permission` (to `owner`'s audio) in a project you host, without side effects: no consent
+    /// question is queued and no once-only consent is used up. Members only.
+    pub fn decide(&self, id: &ProjectId, who: &UserId, permission: &str, owner: Option<&UserId>, now: i64) -> Result<Explained, LibError> {
+        self.require_member(id, who)?;
+        let p = self.hosted_ref(id)?;
+        let mut ctx = Ctx::at(now);
+        if let Some(o) = owner {
+            ctx = ctx.audio(o, None);
+        }
+        Ok(p.decide(who, &Permission::new(permission), &ctx))
     }
 
     /// May `who` do `permission` in a project you host (to `owner`'s audio, one `stream`)? A

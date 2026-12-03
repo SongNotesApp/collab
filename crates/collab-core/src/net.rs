@@ -12,9 +12,16 @@ use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, Service, ServiceError, SessionOptions};
 use weirdnet_songnotes::local::{self, ControlService, Registry};
 pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
-use weirdnet_songnotes::service::{client, mentions_in};
+use weirdnet_songnotes::service::{PEER_PERMISSIONS, client, mentions_in};
+use weirdnet_songnotes::transport::TransportHost;
+use weirdnet_songnotes::transport::service::TransportService;
 use weirdnet_songnotes::{Activity, ConsentRequest, JoinLink, ProjectView, UserId};
 use weirdnet_songnotes::{perm, talk};
+
+/// Whether `p` looks like a network peer id (base58, as a report of one may carry).
+pub(crate) fn good_peer(p: &str) -> bool {
+    !p.is_empty() && p.len() <= 100 && p.bytes().all(|b| b.is_ascii_alphanumeric())
+}
 
 fn app(code: &str) -> ServiceError {
     ServiceError::App { code: code.into(), message: code.into() }
@@ -93,7 +100,7 @@ impl HostService {
             }
             Req::Status { project } => self.answer(&project, who).map(Resp::Answer).map_err(fail),
             Req::Sync { project } => self.0.view_for(&project, who, now).map(|v| Resp::View(Box::new(v))).map_err(fail),
-            Req::Here { project, app: name, activity } => {
+            Req::Here { project, app: name, activity, peer } => {
                 match self.0.read(|l| l.status_of(&project, who)) {
                     Ok(Standing::Member(_)) => {}
                     Ok(_) => return Err(app("not-member")),
@@ -102,8 +109,22 @@ impl HostService {
                 if name.is_empty() || name.len() > 40 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
                     return Err(app("bad-app"));
                 }
-                self.0.note_here(&project, who, &name, activity, now);
+                if peer.as_deref().is_some_and(|p| !good_peer(p)) {
+                    return Err(app("bad-peer"));
+                }
+                self.0.note_here_as(&project, who, &name, activity, peer.as_deref(), now);
                 Ok(Resp::Noted)
+            }
+            Req::Peers { project, permission } => {
+                match self.0.read(|l| l.status_of(&project, who)) {
+                    Ok(Standing::Member(_)) => {}
+                    Ok(_) => return Err(app("not-member")),
+                    Err(e) => return Err(fail(e)),
+                }
+                if !PEER_PERMISSIONS.contains(&permission.as_str()) {
+                    return Err(app("not-asked-for"));
+                }
+                self.0.peer_rights(&project, who, &permission, now).map(Resp::Peers).map_err(fail)
             }
             Req::Can { project, permission, owner, stream, act } => self
                 .0
@@ -170,6 +191,19 @@ pub fn authorizer() -> impl Authorize {
     }
 }
 
+/// The session tempo before anyone sets one.
+pub const DEFAULT_BPM: f64 = 120.0;
+
+/// Admits to `/songnotes/transport` only you, members of a project you host, and their apps that reported their peer.
+pub fn transport_authorizer(shared: Arc<Shared>) -> impl Authorize {
+    move |caller: &Caller, _access: &Access| {
+        if !shared.may_follow_transport(&caller.peer, now_ms()) {
+            return Err(ServiceError::Refused { reason: "not-member".into() });
+        }
+        Ok(Admitted::new(caller.peer.clone()).with_user(caller.peer.clone()))
+    }
+}
+
 /// Milliseconds since the epoch.
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -185,6 +219,7 @@ impl Service for HostService {
             Req::Status { .. } => "collab.status",
             Req::Sync { .. } => "collab.sync",
             Req::Here { .. } => "collab.here",
+            Req::Peers { .. } => "collab.peers",
             Req::Can { .. } => "collab.can",
             Req::Grant { .. } => "collab.grant",
             Req::Revoke { .. } => "collab.revoke",
@@ -275,6 +310,7 @@ pub struct Net {
     pub(crate) client: Client,
     pub(crate) key: Keypair,
     inbox: Arc<Inbox>,
+    transport: Arc<std::sync::Mutex<TransportHost>>,
     // behind a lock only so `Net` is `Sync` and can be shared with tasks; never locked
     _server: std::sync::Mutex<Server>,
 }
@@ -292,7 +328,19 @@ impl Net {
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
         let inbox = Arc::new(Inbox::default());
+        let transport = Arc::new(std::sync::Mutex::new(TransportHost::new(DEFAULT_BPM, 4)));
+        let control = {
+            let shared = shared.clone();
+            Arc::new(move |peer: &str| shared.may_control_transport(peer, now_ms()))
+        };
+        let svc = TransportService { host: transport.clone(), clock: Arc::new(weirdnet_songnotes::transport::monotonic_ns), may_control: control };
         let mut builder = Server::builder(&node)
+            .service(
+                &weirdnet_songnotes::transport::protocol(),
+                Arc::new(svc),
+                Arc::new(transport_authorizer(shared.clone())),
+                SessionOptions::default(),
+            )
             .service(&protocol(), Arc::new(HostService(shared.clone(), key.clone())), Arc::new(authorizer()), SessionOptions::default())
             .service(
                 &weirdnet_contacts::service::protocol(),
@@ -301,7 +349,9 @@ impl Net {
                 SessionOptions::default(),
             );
         if let Some(registry) = registry {
-            let answerer = Arc::new(Answerer::new(shared.clone(), dialer.clone(), client.clone(), key.clone(), inbox.clone()));
+            let n = node.clone();
+            let addrs: crate::local::Addrs = Arc::new(move || n.reachable_addrs().into_iter().filter(|a| !a.contains("p2p-circuit")).collect());
+            let answerer = Arc::new(Answerer::new(shared.clone(), dialer.clone(), client.clone(), key.clone(), inbox.clone(), addrs));
             let svc = ControlService::new(registry, move |peer: String, r: local::Req| {
                 let a = answerer.clone();
                 async move { a.answer(peer, r, now_ms()).await }
@@ -309,7 +359,14 @@ impl Net {
             builder = builder.service(&local::protocol(), svc, Arc::new(local::authorizer()), SessionOptions::default());
         }
         let server = builder.start().map_err(|e| e.to_string())?;
-        Ok(Net { node, dialer, client, key, inbox, _server: std::sync::Mutex::new(server) })
+        Ok(Net { node, dialer, client, key, inbox, transport, _server: std::sync::Mutex::new(server) })
+    }
+
+    /// The session transport this node hosts on `/songnotes/transport` (its clock is
+    /// [`weirdnet_songnotes::transport::monotonic_ns`]). Members' apps follow it; whoever the session's project lets do
+    /// `transport.control` starts, stops and retimes it ([`Shared::may_control_transport`]).
+    pub fn transport(&self) -> &Arc<std::sync::Mutex<TransportHost>> {
+        &self.transport
     }
 
     /// What stage apps asked for since the last call.

@@ -25,6 +25,7 @@ pub struct Shared {
     online: Mutex<Vec<Online>>,
     rooms: Mutex<BTreeMap<ProjectId, TalkRoom>>,
     talk_probe: Mutex<Option<TalkProbe>>,
+    session: Mutex<Option<ProjectId>>,
 }
 
 /// Answers "is talkback audible in this project now?" (set by the running talkback).
@@ -53,6 +54,7 @@ impl Shared {
             online: Mutex::default(),
             rooms: Mutex::default(),
             talk_probe: Mutex::default(),
+            session: Mutex::default(),
         }
     }
 
@@ -117,15 +119,100 @@ impl Shared {
 
     /// `user` says they are in `app` in `project`, at `now` (the host's clock).
     pub fn note_here(&self, project: &ProjectId, user: &UserId, app: &str, activity: Activity, now: i64) {
+        self.note_here_as(project, user, app, activity, None, now)
+    }
+
+    /// [`Shared::note_here`] for an app whose network peer id is `peer` (vouched for by `user`'s collab app).
+    pub fn note_here_as(&self, project: &ProjectId, user: &UserId, app: &str, activity: Activity, peer: Option<&str>, now: i64) {
         let mut h = lock(&self.here);
         let apps = h.entry(project.clone()).or_default().entry(user.clone()).or_default();
-        let changed = !apps.iter().any(|x| x.app == app && x.activity == activity && now - x.at_ms < PRESENCE_TTL_MS);
+        let peer = peer.map(str::to_string);
+        let changed = !apps.iter().any(|x| x.app == app && x.activity == activity && x.peer == peer && now - x.at_ms < PRESENCE_TTL_MS);
         apps.retain(|x| x.app != app);
-        apps.insert(0, Here { app: app.to_string(), activity, at_ms: now });
+        apps.insert(0, Here { app: app.to_string(), activity, at_ms: now, peer });
         drop(h);
         if changed {
             self.bump();
         }
+    }
+
+    /// The member a reported app peer acts for in `project`, while its report is fresh.
+    pub fn user_of_peer(&self, project: &ProjectId, peer: &str, now: i64) -> Option<UserId> {
+        lock(&self.here)
+            .get(project)?
+            .iter()
+            .find_map(|(u, apps)| apps.iter().any(|x| x.peer.as_deref() == Some(peer) && now - x.at_ms < PRESENCE_TTL_MS).then(|| u.clone()))
+    }
+
+    /// Whom `peer` acts for in `project`: a member themself (their collab app), or a member's app that reported its peer.
+    pub fn acting_for(&self, project: &ProjectId, peer: &str, now: i64) -> Option<UserId> {
+        if let Ok(u) = UserId::parse(peer)
+            && matches!(self.read(|l| l.status_of(project, &u)), Ok(Standing::Member(_)))
+        {
+            return Some(u);
+        }
+        self.user_of_peer(project, peer, now).filter(|u| matches!(self.read(|l| l.status_of(project, u)), Ok(Standing::Member(_))))
+    }
+
+    /// Which members' apps may do `permission` to `owner`'s audio in `project` you host: one row per fresh app report that
+    /// named its peer. Nothing is queued or used up.
+    pub fn peer_rights(
+        &self,
+        project: &ProjectId,
+        owner: &UserId,
+        permission: &str,
+        now: i64,
+    ) -> Result<Vec<weirdnet_songnotes::service::PeerRight>, crate::LibError> {
+        self.read(|l| l.status_of(project, owner))?;
+        let reports: Vec<(UserId, Here)> = lock(&self.here)
+            .get(project)
+            .map(|m| {
+                m.iter()
+                    .flat_map(|(u, apps)| {
+                        apps.iter().filter(|x| x.peer.is_some() && now - x.at_ms < PRESENCE_TTL_MS).map(move |x| (u.clone(), x.clone()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(reports
+            .into_iter()
+            .filter_map(|(user, h)| {
+                let right = self.read(|l| l.decide(project, &user, permission, Some(owner), now)).ok()?;
+                Some(weirdnet_songnotes::service::PeerRight { peer: h.peer?, user, app: h.app, right })
+            })
+            .collect())
+    }
+
+    /// The project whose session this node's transport plays: the one this machine's stage app last opened here.
+    pub fn session_project(&self) -> Option<ProjectId> {
+        lock(&self.session).clone()
+    }
+
+    /// Make `project` the session the transport plays.
+    pub fn set_session_project(&self, project: &ProjectId) {
+        *lock(&self.session) = Some(project.clone());
+    }
+
+    /// Whether `peer` may start, stop or retime this node's session transport: you, or whoever the session's project lets
+    /// do `transport.control` (a member, or a member's app).
+    pub fn may_control_transport(&self, peer: &str, now: i64) -> bool {
+        let me = self.read(|l| l.me());
+        if me.as_str() == peer {
+            return true;
+        }
+        let Some(project) = self.session_project() else { return false };
+        let Some(user) = self.acting_for(&project, peer, now) else { return false };
+        user == me || self.read(|l| l.decide(&project, &user, weirdnet_songnotes::perm::TRANSPORT_CONTROL, None, now)).is_ok_and(|e| e.allowed())
+    }
+
+    /// Whether `peer` may follow this node's transport: you, a member of a project you host, or a member's app.
+    pub fn may_follow_transport(&self, peer: &str, now: i64) -> bool {
+        let me = self.read(|l| l.me());
+        if me.as_str() == peer {
+            return true;
+        }
+        let hosted = self.read(|l| l.hosted_ids());
+        hosted.iter().any(|p| self.acting_for(p, peer, now).is_some())
     }
 
     /// The apps `user` is in now, newest report first.
