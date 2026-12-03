@@ -58,6 +58,8 @@ pub enum Tab {
     People,
     /// The audit log.
     Activity,
+    /// Rights, overrides and consent.
+    Permissions,
 }
 
 /// A kind of link the window can make.
@@ -78,7 +80,8 @@ pub const OPEN_VIEWER_LINK: LinkKind = LinkKind { role: VIEWER, approval: Approv
 /// An Editor link for a day; you approve each person.
 pub const EDITOR_LINK: LinkKind = LinkKind { role: EDITOR, approval: Approval::HostApproves, ttl_ms: 86_400_000 };
 
-/// What a key asks the window to do.
+/// What a key asks the window to do. In the Permissions tab, `ApproveFirst` and `DenyFirst`
+/// answer the first consent question (always, or no).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Make a project with this title.
@@ -95,6 +98,10 @@ pub enum Action {
     ApproveFirst,
     /// Turn the first waiting person away.
     DenyFirst,
+    /// Say yes once to the first consent question.
+    OnceFirst,
+    /// Take back the first grant you gave.
+    RevokeFirst,
     /// Select the project above or below (-1, +1).
     Move(i32),
     /// Show a part of the project.
@@ -151,10 +158,13 @@ impl Ui {
                 ("e", _) => Some(Action::NewLink(EDITOR_LINK)),
                 ("a", _) => Some(Action::ApproveFirst),
                 ("d", _) => Some(Action::DenyFirst),
+                ("o", _) => Some(Action::OnceFirst),
+                ("r", _) => Some(Action::RevokeFirst),
                 ("q", _) => Some(Action::Quit),
                 ("1", _) => Some(Action::Tab(Tab::Share)),
                 ("2", _) => Some(Action::Tab(Tab::People)),
                 ("3", _) => Some(Action::Tab(Tab::Activity)),
+                ("4", _) => Some(Action::Tab(Tab::Permissions)),
                 _ => None,
             };
         }
@@ -246,5 +256,8 @@ mod tests {
         assert_eq!(ui.key("2", None, CTRL), Some(Action::Tab(Tab::People)));
         assert_eq!(ui.key("3", None, CTRL), Some(Action::Tab(Tab::Activity)));
         assert_eq!(ui.key("1", None, CTRL), Some(Action::Tab(Tab::Share)));
+        assert_eq!(ui.key("4", None, CTRL), Some(Action::Tab(Tab::Permissions)));
+        assert_eq!(ui.key("o", None, CTRL), Some(Action::OnceFirst));
+        assert_eq!(ui.key("r", None, CTRL), Some(Action::RevokeFirst));
     }
 }

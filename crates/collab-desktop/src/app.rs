@@ -4,7 +4,7 @@
 
 use collab_core::net::now_ms;
 use collab_core::{JoinError, Net, Opened, Qr, Shared, Standing};
-use collab_desktop::text::{chunks, link_line, link_live, role_name, short_id};
+use collab_desktop::text::{chip_word, chunks, grant_line, link_line, link_live, next_override, override_word, role_name, short_id};
 use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Tab, Ui, VIEWER_LINK};
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
@@ -15,8 +15,9 @@ use gpui::{
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line};
-use weirdnet_songnotes::{Activity, EDITOR, ENGINEER, JoinLink, LISTENER, ProjectId, ProjectView, RoleId, VIEWER};
+use weirdnet_collab::{ConsentGrant, Ctx, Duration as ConsentDuration, Effect, Permission, Subject};
+use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line, decision_word, why_lines};
+use weirdnet_songnotes::{Activity, ConsentRequest, EDITOR, ENGINEER, JoinLink, LISTENER, ProjectId, ProjectView, RoleId, UserId, VIEWER};
 
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
@@ -64,7 +65,14 @@ pub struct Collab {
     seen_rev: u64,
     bar_pressed: bool,
     link_addrs: bool,
+    perm_person: Option<UserId>,
+    why: Option<String>,
 }
+
+/// What a chip does when clicked.
+type OnClick = Box<dyn Fn(&mut Collab, &mut Context<Collab>)>;
+/// An answer to a consent question: `Some((once or always, all streams))` is yes, `None` no.
+type Yes = Option<(ConsentDuration, bool)>;
 
 fn eid(s: String) -> ElementId {
     ElementId::Name(s.into())
@@ -88,6 +96,8 @@ impl Collab {
             seen_rev: 0,
             bar_pressed: false,
             link_addrs: std::env::var("COLLAB_LINK_ADDRS").is_ok_and(|v| v == "1"),
+            perm_person: None,
+            why: None,
         };
         c.selected = c.shared.read(|l| l.entries().first().map(|e| e.id.clone()));
         if let Some(link) = p.link {
@@ -261,6 +271,10 @@ impl Collab {
                 }
             }
             Action::NewLink(kind) => self.new_link(kind),
+            Action::ApproveFirst if self.tab == Tab::Permissions => self.first_question(Some((ConsentDuration::Always, false)), cx),
+            Action::DenyFirst if self.tab == Tab::Permissions => self.first_question(None, cx),
+            Action::OnceFirst => self.first_question(Some((ConsentDuration::Once, false)), cx),
+            Action::RevokeFirst => self.first_grant(cx),
             Action::ApproveFirst | Action::DenyFirst => {
                 let Some(id) = self.selected.clone() else { return };
                 if let Some(u) = self.shared.read(|l| l.pending(&id)).into_iter().next() {
@@ -599,7 +613,12 @@ impl Collab {
         ));
         let tab = self.tab_for(hosted);
         let mut tabs = div().flex().flex_row().gap_1().pb_1().border_b_1().border_color(rgb(LINE));
-        for (t, label) in [(Tab::Share, "Share (Ctrl+1)"), (Tab::People, "People (Ctrl+2)"), (Tab::Activity, "Activity (Ctrl+3)")] {
+        for (t, label) in [
+            (Tab::Share, "Share (Ctrl+1)"),
+            (Tab::People, "People (Ctrl+2)"),
+            (Tab::Activity, "Activity (Ctrl+3)"),
+            (Tab::Permissions, "Permissions (Ctrl+4)"),
+        ] {
             if t == Tab::Share && !hosted {
                 continue;
             }
@@ -613,6 +632,7 @@ impl Collab {
             Tab::Share => self.share(main, &id, now, cx),
             Tab::People => self.people(main, &id, hosted, view.as_ref(), cx),
             Tab::Activity => self.activity(main, view.as_ref()),
+            Tab::Permissions => self.permissions(main, &id, hosted, view.as_ref(), cx),
         }
     }
 
@@ -678,6 +698,301 @@ impl Collab {
                         Ok(()) => t.say(format!("Banned {}", short_id(&u))),
                         Err(e) => t.say(format!("Could not ban: {e}")),
                     }
+                }));
+            }
+            main = main.child(row);
+        }
+        main
+    }
+
+    // ---- permissions (C4) ---------------------------------------------------------------------
+
+    fn questions(&self, id: &ProjectId, hosted: bool, view: Option<&ProjectView>) -> Vec<ConsentRequest> {
+        if hosted { self.shared.read(|l| l.questions_for(id, &self.net.me())) } else { view.map(|v| v.consent_requests.clone()).unwrap_or_default() }
+    }
+
+    fn grants(&self, id: &ProjectId, hosted: bool, view: Option<&ProjectView>) -> Vec<ConsentGrant> {
+        if hosted { self.shared.read(|l| l.grants_of(id, &self.net.me())) } else { view.map(|v| v.grants.clone()).unwrap_or_default() }
+    }
+
+    fn selected_view(&self) -> Option<(ProjectId, bool, Option<ProjectView>)> {
+        let id = self.selected.clone()?;
+        let hosted = self.shared.read(|l| l.hosted(&id).is_some());
+        let view = if hosted { self.shared.view_for(&id, &self.net.me(), now_ms()).ok() } else { self.shared.view(&id) };
+        Some((id, hosted, view))
+    }
+
+    /// Answer a consent question: `Some((how, all_streams))` says yes, `None` says no.
+    fn answer(&mut self, q: ConsentRequest, yes: Yes, cx: &mut Context<Self>) {
+        let who = self.name(&q.requester);
+        let (net, shared) = (self.net.clone(), self.shared.clone());
+        match yes {
+            Some((how, all)) => {
+                let what = if how == ConsentDuration::Once { "once" } else { "always" };
+                self.net_task(cx, async move { net.grant(&shared, &q, how, all, now_ms()).await.map(|_| ()) }, move |this, r, cx| match r {
+                    Ok(()) => {
+                        this.say(format!("consent: {who} may, {what}"));
+                        this.sync_joined(cx);
+                    }
+                    Err(e) => this.say(format!("Could not say yes: {e}")),
+                });
+            }
+            None => self.net_task(cx, async move { net.decline(&shared, &q).await }, move |this, r, cx| match r {
+                Ok(()) => {
+                    this.say(format!("consent: declined {who}"));
+                    this.sync_joined(cx);
+                }
+                Err(e) => this.say(format!("Could not decline: {e}")),
+            }),
+        }
+    }
+
+    fn revoke_grant(&mut self, g: ConsentGrant, cx: &mut Context<Self>) {
+        let who = self.name(&g.grantee);
+        let (net, shared) = (self.net.clone(), self.shared.clone());
+        self.net_task(cx, async move { net.revoke(&shared, &g, now_ms()).await }, move |this, r, cx| match r {
+            Ok(()) => {
+                this.say(format!("consent: revoked {who}"));
+                this.sync_joined(cx);
+            }
+            Err(e) => this.say(format!("Could not revoke: {e}")),
+        });
+    }
+
+    fn first_question(&mut self, yes: Yes, cx: &mut Context<Self>) {
+        let Some((id, hosted, view)) = self.selected_view() else { return };
+        match self.questions(&id, hosted, view.as_ref()).into_iter().next() {
+            Some(q) => self.answer(q, yes, cx),
+            None => self.say("No consent questions"),
+        }
+    }
+
+    fn first_grant(&mut self, cx: &mut Context<Self>) {
+        let Some((id, hosted, view)) = self.selected_view() else { return };
+        let me = self.net.me();
+        match self.grants(&id, hosted, view.as_ref()).into_iter().find(|g| g.owner == me) {
+            Some(g) => self.revoke_grant(g, cx),
+            None => self.say("You have given no consent here"),
+        }
+    }
+
+    fn set_override(&mut self, id: &ProjectId, u: &UserId, perm: &str, to: Option<Effect>) {
+        let subject = Subject::Member(u.clone());
+        let r = self.shared.write(|l| match to {
+            Some(e) => l.set_override(id, subject, perm, e, now_ms()).map(|_| ()),
+            None => l.clear_override(id, &subject, perm, now_ms()).map(|_| ()),
+        });
+        match r {
+            Ok(()) => {
+                let now = match to {
+                    Some(Effect::Allow) => "allow",
+                    Some(Effect::Deny) => "deny",
+                    None => "the role default",
+                };
+                self.say(format!("override: {perm} for {} is now {now}", short_id(u)))
+            }
+            Err(e) => self.say(format!("Could not set it: {e}")),
+        }
+    }
+
+    fn toggle_why(&mut self, key: String, lines: Vec<String>) {
+        if self.why.as_deref() == Some(key.as_str()) {
+            self.why = None;
+        } else {
+            self.say(format!("why: {}", lines.join("; ")));
+            self.why = Some(key);
+        }
+    }
+
+    fn chip(&self, key: String, label: String, allowed: bool, why: Vec<String>, cx: &mut Context<Self>, click: Option<OnClick>) -> Div {
+        let k = key.clone();
+        let open = self.why.as_deref() == Some(key.as_str());
+        // "?" first, so it stays put when the label changes
+        let d = div().flex().flex_row().items_center().gap(px(2.0)).child(self.button(
+            eid(format!("why-{key}")),
+            "?",
+            if open { BUTTON_ON } else { BUTTON },
+            cx,
+            move |t, _| t.toggle_why(k.clone(), why.clone()),
+        ));
+        let color = if allowed { OK } else { BUTTON };
+        match click {
+            Some(f) => d.child(self.button(eid(format!("chip-{key}")), label, color, cx, move |t, cx| f(t, cx))),
+            None => d.child(div().px_2().py(px(3.0)).rounded_md().text_sm().bg(rgb(color)).text_color(rgb(TEXT)).child(label)),
+        }
+    }
+
+    fn why_panel(&self, main: Stateful<Div>, key: &str, title: String, lines: &[String]) -> Stateful<Div> {
+        if self.why.as_deref() != Some(key) {
+            return main;
+        }
+        let mut p = div().flex().flex_col().gap_1().p_2().rounded_md().bg(rgb(PANEL)).child(div().text_sm().text_color(rgb(TEXT)).child(title));
+        for (i, l) in lines.iter().enumerate() {
+            p = p.child(div().text_sm().text_color(rgb(if i == 0 { OK_TEXT } else { DIM })).child(format!("{}. {l}", i + 1)));
+        }
+        main.child(p)
+    }
+
+    fn permissions(
+        &self,
+        mut main: Stateful<Div>,
+        id: &ProjectId,
+        hosted: bool,
+        view: Option<&ProjectView>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let me = self.net.me();
+        let name = |u: &UserId| self.name(u);
+        let now = now_ms();
+
+        // questions for you
+        let qs = self.questions(id, hosted, view);
+        main = main.child(Self::heading(format!("Asking for your consent ({}) · Ctrl+A always, Ctrl+O once, Ctrl+D no", qs.len())));
+        for (i, q) in qs.into_iter().enumerate() {
+            let mut row = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(div().text_sm().text_color(rgb(TEXT)).child(q.message(&name(&q.requester))));
+            let mut opts: Vec<(&'static str, Yes, u32)> =
+                vec![("Allow once", Some((ConsentDuration::Once, false))), ("Always", Some((ConsentDuration::Always, false)))]
+                    .into_iter()
+                    .map(|(a, b)| (a, b, OK))
+                    .collect();
+            if q.stream.is_some() {
+                opts.push(("Always, all my streams", Some((ConsentDuration::Always, true)), OK));
+            }
+            opts.push(("Decline", None, NO));
+            for (label, yes, color) in opts {
+                let q2 = q.clone();
+                row = row.child(self.button(eid(format!("q{i}-{label}")), label, color, cx, move |t, cx| t.answer(q2.clone(), yes, cx)));
+            }
+            main = main.child(row);
+        }
+
+        // grants you gave or hold
+        let gs = self.grants(id, hosted, view);
+        main = main.child(Self::heading(format!("Consent given ({}) · Ctrl+R takes back the first you gave", gs.len())));
+        for g in gs {
+            let mut row =
+                div().flex().flex_row().items_center().gap_2().child(div().text_sm().text_color(rgb(TEXT)).child(grant_line(&g, &me, name)));
+            if g.owner == me {
+                let g2 = g.clone();
+                row = row.child(self.button(eid(format!("revoke-{}", g.id)), "Revoke", NO, cx, move |t, cx| t.revoke_grant(g2.clone(), cx)));
+            }
+            main = main.child(row);
+        }
+
+        if !hosted {
+            // your rights, with reasons
+            let Some(v) = view else { return main.child(div().text_sm().text_color(rgb(DIM)).child("Asking the host…")) };
+            main = main.child(Self::heading("Your rights in this project (they hold in every app) · ? says why"));
+            let mut chips = div().flex().flex_row().flex_wrap().gap_2();
+            let mut open = None;
+            for e in &v.rights {
+                let key = format!("me|{}", e.permission);
+                let lines = why_lines(e, name);
+                if self.why.as_deref() == Some(key.as_str()) {
+                    open = Some((key.clone(), format!("Why {} is {} for you", e.permission, chip_word(e, name)), lines.clone()));
+                }
+                chips = chips.child(self.chip(key, format!("{} · {}", e.permission, chip_word(e, name)), e.allowed(), lines, cx, None));
+            }
+            main = main.child(chips);
+            if let Some((k, t, l)) = open {
+                main = self.why_panel(main, &k, t, &l);
+            }
+            return main;
+        }
+
+        // host: overrides for one person
+        let Some(p) = self.shared.read(|l| l.hosted(id).cloned()) else { return main };
+        let catalog: Vec<String> = p.roles().catalog().iter().map(|x| x.to_string()).collect();
+        let mut members: Vec<(i64, UserId)> = p.members().filter(|m| m.user != me).map(|m| (m.joined_ms, m.user.clone())).collect();
+        members.sort();
+        let members: Vec<UserId> = members.into_iter().map(|(_, u)| u).collect();
+        main = main
+            .child(Self::heading("Overrides for one person, in every app: pick someone, click a permission to cycle allow / deny / role default"));
+        let mut people = div().flex().flex_row().flex_wrap().gap_2();
+        for u in &members {
+            let u2 = u.clone();
+            let on = self.perm_person.as_ref() == Some(u);
+            let role = p.member(u).map(|m| role_name(&m.role)).unwrap_or_default();
+            people = people.child(self.button(
+                eid(format!("pp-{u}")),
+                format!("{} ({role})", short_id(u)),
+                if on { BUTTON_ON } else { BUTTON },
+                cx,
+                move |t, _| {
+                    t.perm_person = Some(u2.clone());
+                    t.why = None;
+                    t.say(format!("permissions: overrides for {}", short_id(&u2)));
+                },
+            ));
+        }
+        if members.is_empty() {
+            people = people.child(div().text_sm().text_color(rgb(DIM)).child("Nobody else is in the project yet"));
+        }
+        main = main.child(people);
+        if let Some(u) = self.perm_person.clone().filter(|u| members.contains(u)) {
+            let mut chips = div().flex().flex_row().flex_wrap().gap_2();
+            let mut open = None;
+            for perm in &catalog {
+                let e = p.decide(&u, &Permission::new(perm.as_str()), &Ctx::at(now));
+                let set = self.shared.read(|l| l.override_for(id, &Subject::Member(u.clone()), perm));
+                let key = format!("{u}|{perm}");
+                let lines = why_lines(&e, name);
+                if self.why.as_deref() == Some(key.as_str()) {
+                    open = Some((key.clone(), format!("Why {perm} is {} for {}", chip_word(&e, name), short_id(&u)), lines.clone()));
+                }
+                let (pid, u2, perm2) = (id.clone(), u.clone(), perm.clone());
+                let click: OnClick = Box::new(move |t, _| t.set_override(&pid, &u2, &perm2, next_override(set)));
+                chips = chips.child(self.chip(
+                    key,
+                    format!("{perm} · {}{}", chip_word(&e, name), override_word(set)),
+                    e.allowed(),
+                    lines,
+                    cx,
+                    Some(click),
+                ));
+            }
+            main = main.child(chips);
+            if let Some((k, t, l)) = open {
+                main = self.why_panel(main, &k, t, &l);
+            }
+        }
+
+        // who may record whom
+        let table = self.shared.read(|l| l.who_records_whom(id, now));
+        main = main.child(Self::heading(format!("Who may record whom ({} pairs)", table.len())));
+        for (r, o, e) in &table {
+            main = main.child(div().text_sm().text_color(rgb(if e.allowed() { OK_TEXT } else { TEXT })).child(format!(
+                "{} → {}: {}",
+                name(r),
+                name(o),
+                decision_word(&e.decision, name)
+            )));
+        }
+
+        // role defaults
+        let roles: Vec<RoleId> = p.roles().role_ids().cloned().collect();
+        main = main.child(Self::heading("Role defaults (● has it, ○ consent of the audio's owner also needed)"));
+        let mut head = div().flex().flex_row().child(div().w(px(150.0)).text_xs().text_color(rgb(DIM)).child("permission"));
+        for r in &roles {
+            head = head.child(div().w(px(70.0)).text_xs().text_color(rgb(DIM)).child(role_name(r)));
+        }
+        main = main.child(head);
+        for perm in &catalog {
+            let pm = Permission::new(perm.as_str());
+            let gated = p.roles().gate_of(&pm).is_some();
+            let mut row = div().flex().flex_row().child(div().w(px(150.0)).text_xs().text_color(rgb(TEXT)).child(perm.clone()));
+            for r in &roles {
+                let has = p.roles().grants(r, &pm);
+                row = row.child(div().w(px(70.0)).text_xs().text_color(rgb(if has { OK_TEXT } else { DIM })).child(match (has, gated) {
+                    (true, true) => "○",
+                    (true, false) => "●",
+                    _ => "·",
                 }));
             }
             main = main.child(row);

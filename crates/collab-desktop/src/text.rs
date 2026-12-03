@@ -1,5 +1,7 @@
 //! The words the window shows.
-use weirdnet_collab::{Approval, InviteState};
+use weirdnet_collab::{Approval, ConsentGrant, Duration, Effect, Explained, InviteState, Step};
+use weirdnet_songnotes::perm::{MIC_RECORD, ROUTE_CONNECT, STREAM_RECORD};
+use weirdnet_songnotes::service::{decision_word, streams_word};
 use weirdnet_songnotes::{RoleId, UserId};
 
 /// A user id shortened for a list: the first six and last four characters.
@@ -73,6 +75,51 @@ pub fn link_live(s: &InviteState, now_ms: i64) -> bool {
     s.revoked_ms.is_none() && s.invite.spec.expires_ms > now_ms && s.invite.spec.max_uses.is_none_or(|m| s.uses < m)
 }
 
+/// What a gated permission lets someone do to another person's audio.
+pub fn audio_verb(perm: &str) -> &'static str {
+    match perm {
+        STREAM_RECORD => "record",
+        MIC_RECORD => "record the talkback of",
+        ROUTE_CONNECT => "connect to",
+        _ => "use",
+    }
+}
+
+/// One line about a live consent grant, from `me`'s side.
+pub fn grant_line(g: &ConsentGrant, me: &UserId, name: impl Fn(&UserId) -> String) -> String {
+    let how = if g.duration == Duration::Once { "once" } else { "always" };
+    let streams = streams_word(g);
+    if &g.owner == me {
+        format!("{} may {} your audio ({streams}) · {how}", name(&g.grantee), audio_verb(g.permission.as_str()))
+    } else {
+        format!("{} lets you {} their audio ({streams}) · {how}", name(&g.owner), audio_verb(g.permission.as_str()))
+    }
+}
+
+/// What an override chip says after the permission: nothing, " · set allow" or " · set deny".
+pub fn override_word(e: Option<Effect>) -> &'static str {
+    match e {
+        None => "",
+        Some(Effect::Allow) => " · set allow",
+        Some(Effect::Deny) => " · set deny",
+    }
+}
+
+/// The next override when a chip is clicked: none, allow, deny, none.
+pub fn next_override(e: Option<Effect>) -> Option<Effect> {
+    match e {
+        None => Some(Effect::Allow),
+        Some(Effect::Allow) => Some(Effect::Deny),
+        Some(Effect::Deny) => None,
+    }
+}
+
+/// A decision for a permission chip, asked with no audio named: a gated permission the person
+/// otherwise has reads "with the owner's consent" rather than "denied".
+pub fn chip_word(e: &Explained, name: impl Fn(&UserId) -> String) -> String {
+    if matches!(e.chain.last(), Some(Step::NoOwnerNamed)) { "with the owner's consent".into() } else { decision_word(&e.decision, name) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +141,33 @@ mod tests {
         let u = UserId::of_keypair(&weirdnet_songnotes::Keypair::generate_ed25519());
         let s = short_id(&u);
         assert!(s.starts_with("12D3Ko") && s.contains('…') && s.chars().count() == 11, "{s}");
+        assert_eq!(next_override(None), Some(Effect::Allow));
+        assert_eq!(next_override(Some(Effect::Allow)), Some(Effect::Deny));
+        assert_eq!(next_override(Some(Effect::Deny)), None);
+        assert_eq!(override_word(Some(Effect::Deny)), " · set deny");
+        let e = |chain| Explained {
+            who: UserId::of_keypair(&weirdnet_songnotes::Keypair::generate_ed25519()),
+            permission: STREAM_RECORD.into(),
+            decision: weirdnet_collab::Decision::Denied,
+            chain,
+        };
+        assert_eq!(
+            chip_word(&e(vec![Step::RoleDefault { role: RoleId::new("editor"), granted: true }, Step::NoOwnerNamed]), |_| String::new()),
+            "with the owner's consent"
+        );
+        assert_eq!(chip_word(&e(vec![Step::DefaultDeny]), |_| String::new()), "denied");
+    }
+
+    #[test]
+    fn grant_lines_from_both_sides() {
+        use weirdnet_collab::{GrantStreams, ProjectId};
+        let (ana, eng) = (weirdnet_songnotes::Keypair::generate_ed25519(), weirdnet_songnotes::Keypair::generate_ed25519());
+        let (a, e) = (UserId::of_keypair(&ana), UserId::of_keypair(&eng));
+        let g =
+            ConsentGrant::sign(&ana, "g1", &e, &ProjectId::new("jam"), STREAM_RECORD, GrantStreams::Only(vec!["guitar".into()]), Duration::Always, 0)
+                .unwrap();
+        let name = |u: &UserId| if *u == a { "Ana".to_string() } else { "Eng".to_string() };
+        assert_eq!(grant_line(&g, &a, name), "Eng may record your audio (guitar) · always");
+        assert_eq!(grant_line(&g, &e, name), "Ana lets you record their audio (guitar) · always");
     }
 }
