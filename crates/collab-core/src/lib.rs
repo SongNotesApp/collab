@@ -9,10 +9,12 @@ pub mod identity;
 pub mod library;
 pub mod local;
 pub mod net;
+pub mod paths;
 pub mod qr;
 pub mod shared;
 pub mod social;
 pub mod talk;
+pub mod text;
 
 pub use identity::Identity;
 pub use library::{Entry, LibError, Library, Opened, Request, Standing};
