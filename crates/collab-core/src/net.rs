@@ -3,12 +3,14 @@
 //! stands, reads the project view (people, presence, audit) and says which app it is in. The
 //! caller is always the peer the transport proved, so nobody acts on someone else's behalf.
 use crate::library::{LibError, Standing};
+use crate::local::{Answerer, Inbox, LocalEvent};
 use crate::shared::Shared;
 use std::sync::Arc;
 use weirdnet_collab::{ChatItem, ConsentGrant, Duration, Explained, InviteError, ProjectId, RecordId};
 use weirdnet_net::{Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, Service, ServiceError, SessionOptions};
+use weirdnet_songnotes::local::{self, ControlService, Registry};
 pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
 use weirdnet_songnotes::service::{client, mentions_in};
 use weirdnet_songnotes::{Activity, ConsentRequest, JoinLink, ProjectView, UserId};
@@ -54,8 +56,8 @@ pub fn code_for(e: &LibError) -> &'static str {
     }
 }
 
-/// The host side of [`Req`].
-pub struct HostService(pub Arc<Shared>);
+/// The host side of [`Req`]: the shared library and the host key (which signs stage certificates).
+pub struct HostService(pub Arc<Shared>, pub Keypair);
 
 impl HostService {
     fn answer(&self, project: &ProjectId, who: &UserId) -> Result<Answer, LibError> {
@@ -114,6 +116,12 @@ impl HostService {
             }
             Req::Unsay { project, message } => self.0.write(|l| l.unsay(&project, who, &message, now)).map(Resp::Seq).map_err(fail),
             Req::Chat { project, since } => self.0.read(|l| l.chat_since(&project, who, since, now)).map(Resp::Chat).map_err(fail),
+            Req::Cert { project } => {
+                let view = self.0.view_for(&project, who, now).map_err(fail)?;
+                let cert = weirdnet_songnotes::stage::Cert::issue(&self.1, &view, who, now, weirdnet_songnotes::stage::CERT_TTL_MS)
+                    .map_err(|_| app("refused"))?;
+                Ok(Resp::Cert(Box::new(cert)))
+            }
         }
     }
 }
@@ -149,6 +157,7 @@ impl Service for HostService {
             Req::React { .. } => "collab.react",
             Req::Unsay { .. } => "collab.unsay",
             Req::Chat { .. } => "collab.chat",
+            Req::Cert { .. } => "collab.cert",
         })
     }
 
@@ -191,6 +200,28 @@ impl From<ServiceError> for JoinError {
     }
 }
 
+impl JoinError {
+    /// A short code for this error, as sent on the local control channel.
+    pub fn code(&self) -> String {
+        match self {
+            JoinError::Refused(c) => c.clone(),
+            JoinError::Lib(e) => code_for(e).into(),
+            JoinError::Net(_) => "host-unreachable".into(),
+            JoinError::NoHost | JoinError::NoRequest => "unknown-project".into(),
+            JoinError::OwnProject => "own-project".into(),
+        }
+    }
+}
+
+/// Remember addresses to try for `peer` on `dialer`.
+pub(crate) fn hint_into(dialer: &NetDialer<String, String>, peer: &UserId, addrs: &[String]) {
+    let Ok(p) = peer.as_str().parse::<PeerId>() else { return };
+    let addrs: Vec<Multiaddr> = addrs.iter().filter_map(|a| a.parse().ok()).collect();
+    if !addrs.is_empty() {
+        dialer.hint(p, addrs);
+    }
+}
+
 struct NoRequests;
 impl Handler<String, String> for NoRequests {
     fn request(&self, _: &PeerId, _: String) -> String {
@@ -204,6 +235,7 @@ pub struct Net {
     pub(crate) dialer: Arc<NetDialer<String, String>>,
     pub(crate) client: Client,
     pub(crate) key: Keypair,
+    inbox: Arc<Inbox>,
     // behind a lock only so `Net` is `Sync` and can be shared with tasks; never locked
     _server: std::sync::Mutex<Server>,
 }
@@ -211,20 +243,39 @@ pub struct Net {
 impl Net {
     /// Start a node with `key` and `cfg` and serve `shared`. Call inside a Tokio runtime.
     pub fn start(key: Keypair, cfg: NodeConfig, shared: Arc<Shared>) -> Result<Net, String> {
+        Net::start_with(key, cfg, shared, None)
+    }
+
+    /// [`Net::start`], also serving the local control channel to the stage apps in `registry`
+    /// (their requests wait in [`Net::local_events`]).
+    pub fn start_with(key: Keypair, cfg: NodeConfig, shared: Arc<Shared>, registry: Option<Registry>) -> Result<Net, String> {
         let node = Arc::new(Node::start(&WEIRDNET, key.clone(), cfg, Arc::new(NoRequests)).map_err(|e| e.to_string())?);
-        let server = Server::builder(&node)
-            .service(&protocol(), Arc::new(HostService(shared.clone())), Arc::new(authorizer()), SessionOptions::default())
+        let dialer = Arc::new(NetDialer::new(node.clone()));
+        let client = Client::new(dialer.clone());
+        let inbox = Arc::new(Inbox::default());
+        let mut builder = Server::builder(&node)
+            .service(&protocol(), Arc::new(HostService(shared.clone(), key.clone())), Arc::new(authorizer()), SessionOptions::default())
             .service(
                 &weirdnet_contacts::service::protocol(),
                 Arc::new(weirdnet_contacts::service::ContactsService(shared.contacts().clone())),
                 Arc::new(weirdnet_contacts::service::authorizer(shared.contacts().clone())),
                 SessionOptions::default(),
-            )
-            .start()
-            .map_err(|e| e.to_string())?;
-        let dialer = Arc::new(NetDialer::new(node.clone()));
-        let client = Client::new(dialer.clone());
-        Ok(Net { node, dialer, client, key, _server: std::sync::Mutex::new(server) })
+            );
+        if let Some(registry) = registry {
+            let answerer = Arc::new(Answerer::new(shared.clone(), dialer.clone(), client.clone(), key.clone(), inbox.clone()));
+            let svc = ControlService::new(registry, move |peer: String, r: local::Req| {
+                let a = answerer.clone();
+                async move { a.answer(peer, r, now_ms()).await }
+            });
+            builder = builder.service(&local::protocol(), svc, Arc::new(local::authorizer()), SessionOptions::default());
+        }
+        let server = builder.start().map_err(|e| e.to_string())?;
+        Ok(Net { node, dialer, client, key, inbox, _server: std::sync::Mutex::new(server) })
+    }
+
+    /// What stage apps asked for since the last call.
+    pub fn local_events(&self) -> Vec<LocalEvent> {
+        self.inbox.take()
     }
 
     /// This node's user id.
@@ -239,11 +290,7 @@ impl Net {
 
     /// Remember addresses to try for `peer`.
     pub fn hint(&self, peer: &UserId, addrs: &[String]) {
-        let Ok(p) = peer.as_str().parse::<PeerId>() else { return };
-        let addrs: Vec<Multiaddr> = addrs.iter().filter_map(|a| a.parse().ok()).collect();
-        if !addrs.is_empty() {
-            self.dialer.hint(p, addrs);
-        }
+        hint_into(&self.dialer, peer, addrs);
     }
 
     pub(crate) async fn session(&self, shared: &Shared, host: &UserId) -> Result<weirdnet_service::Session<Req, Resp>, JoinError> {

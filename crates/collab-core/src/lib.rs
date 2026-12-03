@@ -7,6 +7,7 @@
 
 pub mod identity;
 pub mod library;
+pub mod local;
 pub mod net;
 pub mod qr;
 pub mod shared;

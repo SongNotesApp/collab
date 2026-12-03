@@ -16,8 +16,8 @@ collab-core = { path = "crates/collab-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-weirdnet-collab = "0.2"
-weirdnet-songnotes = "0.5"
+weirdnet-collab = "0.3"
+weirdnet-songnotes = "0.8"
 weirdnet-service = "0.1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
 getrandom = "0.3"

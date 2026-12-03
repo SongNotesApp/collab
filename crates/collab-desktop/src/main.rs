@@ -7,7 +7,9 @@
 //! discovery off; `COLLAB_LINK_ADDRS=1` puts this node's direct addresses in links it makes;
 //! `COLLAB_NAME` is the name your contact link suggests; `COLLAB_PRESENCE=PEER_ID@ADDR` is a
 //! presence directory to publish to and list who is online from; `COLLAB_LOG` prints what
-//! happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts).
+//! happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts); `SONGNOTES_REGISTRY` is the folder this
+//! app lists itself in for stage apps on this machine (default
+//! `$XDG_RUNTIME_DIR/songnotes/instances`).
 
 mod app;
 
@@ -64,10 +66,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(s) if !s.is_empty() => Some(collab_core::Directory::parse(&s).ok_or("COLLAB_PRESENCE: expected PEER_ID@ADDR")?),
         _ => None,
     };
+    // the local registry stage apps find this app through (`SONGNOTES_REGISTRY` overrides)
+    let registry = match weirdnet_songnotes::local::Registry::open(&weirdnet_songnotes::local::Registry::default_dir()) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("collab: no local registry, stage apps will not find this app: {e}");
+            None
+        }
+    };
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("collab-net").build()?;
     let net = {
         let _guard = rt.enter();
-        Arc::new(Net::start(identity.key().clone(), config()?, shared.clone())?)
+        Arc::new(Net::start_with(identity.key().clone(), config()?, shared.clone(), registry.clone())?)
     };
     let log = std::env::var_os("COLLAB_LOG").is_some();
     if log {
@@ -81,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     let tiling = tiling_detected(|k| std::env::var(k).ok());
-    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, contacts_path, name, directory, log, tiling, link };
+    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, contacts_path, name, directory, log, tiling, link, registry };
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
         let options = WindowOptions {

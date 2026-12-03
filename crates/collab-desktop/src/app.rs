@@ -55,6 +55,7 @@ pub struct Parts {
     pub log: bool,
     pub tiling: bool,
     pub link: Option<String>,
+    pub registry: Option<weirdnet_songnotes::local::Registry>,
 }
 
 pub struct Collab {
@@ -85,6 +86,10 @@ pub struct Collab {
     presences: std::collections::BTreeMap<UserId, Option<weirdnet_contacts::PresenceView>>,
     presence_seq: u64,
     show_my_qr: bool,
+    registry: Option<weirdnet_songnotes::local::Registry>,
+    registered: Option<weirdnet_songnotes::local::Registered>,
+    stage_status: std::collections::BTreeMap<(String, String), String>,
+    raise: bool,
 }
 
 /// What a chip does when clicked.
@@ -126,6 +131,10 @@ impl Collab {
             presences: Default::default(),
             presence_seq: 0,
             show_my_qr: false,
+            registry: p.registry,
+            registered: None,
+            stage_status: Default::default(),
+            raise: false,
         };
         c.saved_contacts = Some(c.shared.contacts().snapshot());
         c.announce_messages(false);
@@ -157,7 +166,15 @@ impl Collab {
                 self.say("That is a link to your own project");
             }
             Ok(Opened::Open(id, panel)) => {
+                use weirdnet_songnotes::Panel;
                 self.selected = Some(id);
+                self.contacts_open = false;
+                self.tab = match panel {
+                    Panel::People => Tab::People,
+                    Panel::Chat => Tab::Chat,
+                    Panel::Settings | Panel::Stage => Tab::Permissions,
+                    _ => self.tab,
+                };
                 self.say(format!("Opened the {} panel", panel.name()));
             }
             Ok(Opened::UnknownProject(_)) => self.say("You are not in that project"),
@@ -205,6 +222,10 @@ impl Collab {
                         if n == 1 || n.is_multiple_of((PRESENCE_REFRESH_MS / 250) as u32) {
                             this.report_here(cx);
                         }
+                        if this.registered.is_none() && n >= 2 {
+                            this.register_local();
+                        }
+                        this.local_events(cx);
                     })
                     .is_ok();
                 if !alive {
@@ -213,6 +234,60 @@ impl Collab {
             }
         })
         .detach();
+    }
+
+    /// List this app in the local registry once it listens, so stage apps on this machine can
+    /// find it.
+    fn register_local(&mut self) {
+        let Some(reg) = &self.registry else { return };
+        let addrs = self.net.direct_addrs();
+        if addrs.is_empty() {
+            return;
+        }
+        let entry = weirdnet_songnotes::local::Entry {
+            instance: format!("collab-{}", std::process::id()),
+            app: weirdnet_songnotes::local::COLLAB_APP.into(),
+            pid: std::process::id(),
+            peer: self.net.me().to_string(),
+            addrs,
+            since_ms: now_ms() as u64,
+        };
+        match reg.register(&entry) {
+            Ok(g) => {
+                if self.log {
+                    println!("collab: listed for stage apps in {}", reg.dir().display());
+                }
+                self.registered = Some(g);
+            }
+            Err(e) => {
+                self.say(format!("Could not list this app for stage apps: {e}"));
+                self.registry = None;
+            }
+        }
+    }
+
+    /// What stage apps asked for: open a panel (and come to the front), or a status line.
+    fn local_events(&mut self, cx: &mut Context<Self>) {
+        let events = self.net.local_events();
+        for e in events {
+            match e {
+                collab_core::local::LocalEvent::Open(link) => {
+                    if self.log {
+                        println!("collab: a stage app opens {link}");
+                    }
+                    self.open_link(&link);
+                    cx.activate(true);
+                    self.raise = true;
+                }
+                collab_core::local::LocalEvent::Status { app, project, line } => {
+                    if self.log {
+                        println!("collab: {app} in {project}: {line}");
+                    }
+                    self.stage_status.insert((project, app), line);
+                }
+            }
+            cx.notify();
+        }
     }
 
     /// Run `fut` on the network runtime and hand its result to `then` on the window's thread.
@@ -721,6 +796,9 @@ impl Collab {
             return main.child(div().text_sm().text_color(rgb(DIM)).child("Asking the host who is here…"));
         };
         main = main.child(Self::heading(format!("People ({})", v.people.len())));
+        for ((_, app), line) in self.stage_status.range((id.to_string(), String::new())..).take_while(|((p, _), _)| *p == id.as_str()) {
+            main = main.child(div().text_sm().text_color(rgb(OK_TEXT)).child(format!("Your {app}: {line}")));
+        }
         for p in &v.people {
             let apps = if p.apps.is_empty() {
                 "offline".to_string()
@@ -1283,6 +1361,9 @@ impl Focusable for Collab {
 
 impl Render for Collab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.raise) {
+            window.activate_window();
+        }
         let mut root = div()
             .id("root")
             .track_focus(&self.focus)
