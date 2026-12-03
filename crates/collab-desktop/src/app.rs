@@ -15,7 +15,7 @@ use gpui::{
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use weirdnet_collab::{ConsentGrant, Ctx, Duration as ConsentDuration, Effect, Permission, Subject};
+use weirdnet_collab::{ConsentGrant, Ctx, Duration as ConsentDuration, Effect, Permission, RecordId, Subject};
 use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line, decision_word, why_lines};
 use weirdnet_songnotes::{Activity, ConsentRequest, EDITOR, ENGINEER, JoinLink, LISTENER, ProjectId, ProjectView, RoleId, UserId, VIEWER};
 
@@ -37,6 +37,9 @@ const DIM: u32 = 0x9aa3b2;
 const OK_TEXT: u32 = 0x7fd19b;
 const LINE: u32 = 0x333843;
 const SELECTED: u32 = 0x2a3550;
+
+/// The reactions the chat offers.
+const REACTIONS: [&str; 4] = ["👍", "❤", "😂", "🎵"];
 
 /// What `main` hands the view.
 pub struct Parts {
@@ -67,6 +70,7 @@ pub struct Collab {
     link_addrs: bool,
     perm_person: Option<UserId>,
     why: Option<String>,
+    notified: std::collections::BTreeSet<String>,
 }
 
 /// What a chip does when clicked.
@@ -98,6 +102,7 @@ impl Collab {
             link_addrs: std::env::var("COLLAB_LINK_ADDRS").is_ok_and(|v| v == "1"),
             perm_person: None,
             why: None,
+            notified: Default::default(),
         };
         c.selected = c.shared.read(|l| l.entries().first().map(|e| e.id.clone()));
         if let Some(link) = p.link {
@@ -157,6 +162,9 @@ impl Collab {
                         }
                         if n == 1 || n.is_multiple_of((RE_AUTH_MS / 250) as u32) {
                             this.sync_joined(cx);
+                        }
+                        if n.is_multiple_of(4) {
+                            this.pull_chats(cx);
                         }
                         if n == 1 || n.is_multiple_of((PRESENCE_REFRESH_MS / 250) as u32) {
                             this.report_here(cx);
@@ -255,11 +263,13 @@ impl Collab {
                 Err(e) => self.say(format!("Could not create it: {e}")),
             },
             Action::Join(text) => self.join(text, cx),
+            Action::Say(text) => self.say_chat(text, cx),
             Action::Paste => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     match self.ui.focus {
                         Focus::NewTitle => self.ui.title.insert(&t),
                         Focus::JoinLink => self.ui.join.insert(&t),
+                        Focus::Chat => self.ui.chat.insert(&t),
                         Focus::None => {}
                     }
                 }
@@ -618,6 +628,7 @@ impl Collab {
             (Tab::People, "People (Ctrl+2)"),
             (Tab::Activity, "Activity (Ctrl+3)"),
             (Tab::Permissions, "Permissions (Ctrl+4)"),
+            (Tab::Chat, "Chat (Ctrl+5)"),
         ] {
             if t == Tab::Share && !hosted {
                 continue;
@@ -633,6 +644,7 @@ impl Collab {
             Tab::People => self.people(main, &id, hosted, view.as_ref(), cx),
             Tab::Activity => self.activity(main, view.as_ref()),
             Tab::Permissions => self.permissions(main, &id, hosted, view.as_ref(), cx),
+            Tab::Chat => self.chat(main, &id, hosted, cx),
         }
     }
 
@@ -703,6 +715,111 @@ impl Collab {
             main = main.child(row);
         }
         main
+    }
+
+    // ---- chat (C4b) ---------------------------------------------------------------------------
+
+    fn say_chat(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(id) = self.selected.clone() else { return self.say("Select a project first") };
+        let (net, shared, pid) = (self.net.clone(), self.shared.clone(), id.clone());
+        self.net_task(cx, async move { net.say(&shared, &pid, &text, now_ms()).await }, move |this, r, cx| match r {
+            Ok(()) => {
+                this.say("chat: sent");
+                this.pull_chats(cx);
+            }
+            Err(JoinError::Refused(code)) => this.say(format!("chat refused: {code}")),
+            Err(e) => this.say(format!("chat failed: {e}")),
+        });
+    }
+
+    fn react(&mut self, id: &ProjectId, msg: RecordId, reaction: &'static str, on: bool, cx: &mut Context<Self>) {
+        let (net, shared, pid) = (self.net.clone(), self.shared.clone(), id.clone());
+        self.net_task(cx, async move { net.react(&shared, &pid, &msg, reaction, on, now_ms()).await }, move |this, r, cx| match r {
+            Ok(()) => {
+                this.say(format!("chat: {} {reaction}", if on { "reacted" } else { "took back" }));
+                this.pull_chats(cx);
+            }
+            Err(e) => this.say(format!("Could not react: {e}")),
+        });
+    }
+
+    fn unsay(&mut self, id: &ProjectId, msg: RecordId, cx: &mut Context<Self>) {
+        let (net, shared, pid) = (self.net.clone(), self.shared.clone(), id.clone());
+        self.net_task(cx, async move { net.unsay(&shared, &pid, &msg, now_ms()).await }, move |this, r, cx| match r {
+            Ok(()) => {
+                this.say("chat: deleted");
+                this.pull_chats(cx);
+            }
+            Err(e) => this.say(format!("Could not delete: {e}")),
+        });
+    }
+
+    /// Pull the chat of every joined project, then look for new mentions everywhere.
+    fn pull_chats(&mut self, cx: &mut Context<Self>) {
+        let me = self.net.me();
+        let ids: Vec<ProjectId> = self.shared.read(|l| l.entries().iter().filter(|e| e.host != me).map(|e| e.id.clone()).collect());
+        for id in ids {
+            let (net, shared) = (self.net.clone(), self.shared.clone());
+            self.net_task(cx, async move { net.pull_chat(&shared, &id).await }, |this, _, _| this.check_mentions());
+        }
+        self.check_mentions();
+    }
+
+    /// Tell you once about each new message that mentions you.
+    fn check_mentions(&mut self) {
+        let me = self.net.me();
+        let ids: Vec<(ProjectId, String)> = self.shared.read(|l| l.entries().iter().map(|e| (e.id.clone(), e.title.clone())).collect());
+        for (id, title) in ids {
+            for item in Net::chat(&self.shared, &id) {
+                if item.mentions(&me) && item.message.author != me && self.notified.insert(item.message.id.to_string()) {
+                    let who = self.name(&item.message.author);
+                    self.say(format!("mention: {who} in {title}: {}", item.message.text));
+                }
+            }
+        }
+    }
+
+    fn chat(&self, mut main: Stateful<Div>, id: &ProjectId, hosted: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let me = self.net.me();
+        let items = Net::chat(&self.shared, id);
+        let now = now_ms();
+        main = main.child(Self::heading(format!(
+            "Chat ({}) · Enter sends; @ and four characters from the start or end of an id mention someone",
+            items.iter().filter(|i| i.deleted.is_none()).count()
+        )));
+        for item in items.iter().rev().take(60).collect::<Vec<_>>().into_iter().rev() {
+            let m = &item.message;
+            let mine = m.author == me;
+            let mut head = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(div().text_sm().text_color(rgb(TEXT)).child(self.name(&m.author)))
+                .child(div().text_xs().text_color(rgb(DIM)).child(collab_desktop::text::ago(item.posted_ms, now)));
+            let body = match &item.deleted {
+                Some((by, _)) => div().text_sm().text_color(rgb(DIM)).child(format!("deleted by {}", self.name(by))),
+                None => div().text_sm().text_color(rgb(if item.mentions(&me) { OK_TEXT } else { TEXT })).child(m.text.clone()),
+            };
+            if item.deleted.is_none() {
+                if mine || hosted {
+                    let (pid, mid) = (id.clone(), m.id.clone());
+                    head = head.child(self.button(eid(format!("del-{}", m.id)), "Delete", NO, cx, move |t, cx| t.unsay(&pid, mid.clone(), cx)));
+                }
+                for r in REACTIONS {
+                    let by = item.reactions.get(r);
+                    let n = by.map(|s| s.len()).unwrap_or(0);
+                    let on = by.is_some_and(|s| s.contains(&me));
+                    let label = if n > 0 { format!("{r} {n}") } else { r.to_string() };
+                    let (pid, mid) = (id.clone(), m.id.clone());
+                    head = head.child(self.button(eid(format!("r-{}-{r}", m.id)), label, if on { BUTTON_ON } else { BUTTON }, cx, move |t, cx| {
+                        t.react(&pid, mid.clone(), r, !on, cx)
+                    }));
+                }
+            }
+            main = main.child(div().flex().flex_col().gap(px(2.0)).py_1().border_b_1().border_color(rgb(LINE)).child(head).child(body));
+        }
+        main.child(self.field("chat", &self.ui.chat, Focus::Chat, "Write a message (Ctrl+T), Enter sends", cx))
     }
 
     // ---- permissions (C4) ---------------------------------------------------------------------

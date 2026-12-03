@@ -46,6 +46,8 @@ pub enum Focus {
     NewTitle,
     /// A link to join.
     JoinLink,
+    /// A chat message.
+    Chat,
 }
 
 /// The parts of a project.
@@ -60,6 +62,8 @@ pub enum Tab {
     Activity,
     /// Rights, overrides and consent.
     Permissions,
+    /// The project chat.
+    Chat,
 }
 
 /// A kind of link the window can make.
@@ -88,6 +92,8 @@ pub enum Action {
     Create(String),
     /// Join with this link.
     Join(String),
+    /// Post this to the project chat.
+    Say(String),
     /// Paste the clipboard into the focused field.
     Paste,
     /// Copy the link on show.
@@ -119,6 +125,8 @@ pub struct Ui {
     pub title: Field,
     /// The link to join.
     pub join: Field,
+    /// The chat message being written.
+    pub chat: Field,
 }
 
 /// The modifier keys that matter here.
@@ -136,6 +144,7 @@ impl Ui {
             Focus::None => None,
             Focus::NewTitle => Some(&mut self.title),
             Focus::JoinLink => Some(&mut self.join),
+            Focus::Chat => Some(&mut self.chat),
         }
     }
 
@@ -165,6 +174,14 @@ impl Ui {
                 ("2", _) => Some(Action::Tab(Tab::People)),
                 ("3", _) => Some(Action::Tab(Tab::Activity)),
                 ("4", _) => Some(Action::Tab(Tab::Permissions)),
+                ("5", _) => {
+                    self.focus = Focus::Chat;
+                    Some(Action::Tab(Tab::Chat))
+                }
+                ("t", _) => {
+                    self.focus = Focus::Chat;
+                    None
+                }
                 _ => None,
             };
         }
@@ -175,9 +192,15 @@ impl Ui {
                 "backspace" => f.backspace(),
                 "enter" => {
                     let t = f.take();
-                    self.focus = Focus::None;
+                    if focus != Focus::Chat {
+                        self.focus = Focus::None;
+                    }
                     if !t.is_empty() {
-                        return Some(if focus == Focus::NewTitle { Action::Create(t) } else { Action::Join(t) });
+                        return Some(match focus {
+                            Focus::NewTitle => Action::Create(t),
+                            Focus::Chat => Action::Say(t),
+                            _ => Action::Join(t),
+                        });
                     }
                 }
                 _ => {
@@ -259,5 +282,19 @@ mod tests {
         assert_eq!(ui.key("4", None, CTRL), Some(Action::Tab(Tab::Permissions)));
         assert_eq!(ui.key("o", None, CTRL), Some(Action::OnceFirst));
         assert_eq!(ui.key("r", None, CTRL), Some(Action::RevokeFirst));
+    }
+
+    #[test]
+    fn chat_keeps_the_keyboard_after_sending() {
+        let mut ui = Ui::default();
+        assert_eq!(ui.key("5", None, CTRL), Some(Action::Tab(Tab::Chat)));
+        assert_eq!(ui.focus, Focus::Chat);
+        typed(&mut ui, "hi ");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::Say("hi @k52w".into())));
+        assert_eq!(ui.focus, Focus::Chat, "ready for the next line");
+        assert_eq!(ui.key("enter", None, NO), None, "nothing to send");
+        ui.key("escape", None, NO);
+        ui.key("t", None, CTRL);
+        assert_eq!(ui.focus, Focus::Chat);
     }
 }
