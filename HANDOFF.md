@@ -2,6 +2,37 @@
 
 Running notes, newest first.
 
+## 2026-12-02: C3 done: people, roles, presence across apps, the audit view
+
+- What changed:
+  - The protocol moved into [weirdnet-songnotes 0.3.0](https://crates.io/crates/weirdnet-songnotes) (`service`) so stage apps speak it with the SDK alone. Two requests were added. `Sync` returns a `ProjectView`: people with roles, the apps each is in, and the signed audit entries the caller may see. `Here` says "I am in this app". A live app re-reads every 5 s (`RE_AUTH_MS`); presence is refreshed every 20 s and lasts 60 s.
+  - `collab-core`:
+    - The host serves `Sync` and `Here` to members only; `Here` checks the app name.
+    - `Shared` keeps presence (on the host) and the last view of each joined project (on a guest).
+    - `Library` gains `view_for`, `apply_view`, `left`, `set_role`, `kick`, `ban` and remembered host addresses.
+    - `Net` gains `sync` and `here`. A guest that is out or banned drops the project.
+  - `collab-desktop`:
+    - Project tabs: Share (host only), People and Activity (Ctrl+1, Ctrl+2, Ctrl+3).
+    - People: role, the apps each person is in, and, for the host, role buttons, Remove and Ban.
+    - Activity: the audit, newest first, with a note on whether the signatures hold.
+    - The window syncs joined projects every 5 s, reports presence every 20 s, and reports at once after a create or join. It tells you when your role changes or you are removed.
+- Checks:
+  - fmt, clippy `-D warnings` and tests:
+    - collab-core: `tests/people.rs` runs on loopback with an SDK-only "stage app".
+      - Presence shows collab and drummachine for the right people, on the host and on a member's view.
+      - A role change is seen by the live stage app within one 5 s interval.
+      - The collab app's list follows a role change.
+      - After a kick, the project leaves the list and `Here` is refused.
+      - A ban refuses sync and join, and status says banned.
+      - Members see only their part of the audit; signatures verify; the host's audit lines read right.
+    - collab-desktop: tab keys and time words.
+  - `scripts/virtual/run-join.sh` (Xvfb, `env -i`): 19 checks, all PASS, including the C3 steps below.
+    - A click on → Editor reached the guest window in about 1.2 s.
+    - A click on Remove reached the guest, and the project left its saved list.
+    - Screenshots of People and Activity on both sides.
+- Not tested: two machines; Wayland; Android; a real stage app (the drum machine wires this in C5).
+- Next: C4, the Permissions tab: the matrix, member overrides, Why, the consent queue, and who can record whom.
+
 ## 2026-12-02: C2 done: joining over the network, QR, the first window
 
 - What changed:

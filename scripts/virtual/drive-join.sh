@@ -61,7 +61,7 @@ shot 04-guest-waiting
 focus "$hw"
 sleep 0.5
 shot 05-host-sees-request
-xdotool mousemove 668 184 click 1
+xdotool mousemove 669 226 click 1
 two_links() { for _ in $(seq 50); do [ "$(grep -c "collab: link:" "$out/host.log")" = 2 ] && return 0; sleep 0.1; done; return 1; }
 check "a mouse click on the open-link button makes a second link" two_links
 sleep 0.3
@@ -74,6 +74,33 @@ shot 06-guest-in
 check "the guest saved the project" grep -q '"title": "Summer Beat"' "$out/guest/library.json"
 check "the host saved the guest as a member" grep -q "$(grep -o 'you are [^ ]*' "$out/guest.log" | head -1 | cut -d' ' -f3)" "$out/host/library.json"
 check "the identity file is private" test "$(stat -c %a "$out/guest/identity.key")" = 600
+
+focus "$hw"
+xdotool key ctrl+2; sleep 2.5
+shot 07-host-people
+focus "$gw"
+xdotool key ctrl+2; sleep 1
+shot 08-guest-people
+
+say "== C3: role change, activity, remove =="
+focus "$hw"
+changed=$(date +%s%N)
+xdotool mousemove 722 257 click 1
+check "a click on the role button makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
+check "the role change reaches the guest app within the re-authorisation interval (5 s) plus a second" waitfor "$out/guest.log" "is now Editor" 60
+say "role change seen by the guest after $(( ($(date +%s%N) - changed) / 1000000 )) ms"
+xdotool key ctrl+3; sleep 0.5
+shot 09-host-activity
+focus "$gw"; xdotool key ctrl+3; sleep 0.5
+shot 10-guest-activity
+focus "$hw"; xdotool key ctrl+2; sleep 0.5
+xdotool mousemove 327 294 click 1
+check "a click on Remove removes the guest" waitfor "$out/host.log" "collab: Removed" 30
+check "the guest app hears it was removed" waitfor "$out/guest.log" "You were removed" 70
+sleep 0.5
+left() { ! grep -q '"title": "Summer Beat"' "$out/guest/library.json"; }
+check "the project left the guest's saved list" left
+focus "$gw"; shot 11-guest-removed
 
 say "result: $([ $fail = 0 ] && echo PASS || echo FAIL)"
 exit $fail

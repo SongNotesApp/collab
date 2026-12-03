@@ -48,6 +48,18 @@ pub enum Focus {
     JoinLink,
 }
 
+/// The parts of a project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    /// Links, QR codes and people waiting (the host only).
+    #[default]
+    Share,
+    /// People, roles and which app each is in.
+    People,
+    /// The audit log.
+    Activity,
+}
+
 /// A kind of link the window can make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkKind {
@@ -85,6 +97,8 @@ pub enum Action {
     DenyFirst,
     /// Select the project above or below (-1, +1).
     Move(i32),
+    /// Show a part of the project.
+    Tab(Tab),
     /// Quit.
     Quit,
 }
@@ -138,6 +152,9 @@ impl Ui {
                 ("a", _) => Some(Action::ApproveFirst),
                 ("d", _) => Some(Action::DenyFirst),
                 ("q", _) => Some(Action::Quit),
+                ("1", _) => Some(Action::Tab(Tab::Share)),
+                ("2", _) => Some(Action::Tab(Tab::People)),
+                ("3", _) => Some(Action::Tab(Tab::Activity)),
                 _ => None,
             };
         }
@@ -226,5 +243,8 @@ mod tests {
         assert_eq!(ui.key("a", Some("a"), NO), None);
         assert_eq!((ui.title.text(), ui.join.text()), ("", ""));
         assert_eq!(ui.key("q", None, CTRL), Some(Action::Quit));
+        assert_eq!(ui.key("2", None, CTRL), Some(Action::Tab(Tab::People)));
+        assert_eq!(ui.key("3", None, CTRL), Some(Action::Tab(Tab::Activity)));
+        assert_eq!(ui.key("1", None, CTRL), Some(Action::Tab(Tab::Share)));
     }
 }

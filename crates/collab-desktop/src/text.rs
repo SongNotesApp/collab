@@ -32,6 +32,20 @@ pub fn expires(at_ms: i64, now_ms: i64) -> String {
     }
 }
 
+/// How long ago `at_ms` was, roughly: "just now", "5 min ago", "3 h ago", "2 d ago".
+pub fn ago(at_ms: i64, now_ms: i64) -> String {
+    let min = (now_ms - at_ms).max(0) / 60_000;
+    if min < 1 {
+        "just now".into()
+    } else if min < 60 {
+        format!("{min} min ago")
+    } else if min < 48 * 60 {
+        format!("{} h ago", min / 60)
+    } else {
+        format!("{} d ago", min / (24 * 60))
+    }
+}
+
 /// One line about a link: role, approval, use and state.
 pub fn link_line(s: &InviteState, now_ms: i64) -> String {
     let spec = &s.invite.spec;
@@ -66,6 +80,10 @@ mod tests {
     #[test]
     fn words() {
         assert_eq!(expires(10, 20), "expired");
+        assert_eq!(ago(0, 30_000), "just now");
+        assert_eq!(ago(0, 7 * 60_000), "7 min ago");
+        assert_eq!(ago(0, 5 * 3_600_000), "5 h ago");
+        assert_eq!(ago(0, 4 * 86_400_000), "4 d ago");
         assert_eq!(expires(30_000, 0), "in under a minute");
         assert_eq!(expires(5 * 60_000, 0), "in 5 min");
         assert_eq!(expires(3 * 3_600_000 + 1, 0), "in 3 h");

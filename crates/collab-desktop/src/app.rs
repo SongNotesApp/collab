@@ -5,7 +5,7 @@
 use collab_core::net::now_ms;
 use collab_core::{JoinError, Net, Opened, Qr, Shared, Standing};
 use collab_desktop::text::{chunks, link_line, link_live, role_name, short_id};
-use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Ui, VIEWER_LINK};
+use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Tab, Ui, VIEWER_LINK};
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, Decorations, Div, ElementId, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
@@ -15,7 +15,8 @@ use gpui::{
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use weirdnet_songnotes::{JoinLink, ProjectId};
+use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line};
+use weirdnet_songnotes::{Activity, EDITOR, ENGINEER, JoinLink, LISTENER, ProjectId, ProjectView, RoleId, VIEWER};
 
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
@@ -32,6 +33,7 @@ const OK: u32 = 0x2f7d4f;
 const NO: u32 = 0x8a3a3a;
 const TEXT: u32 = 0xffffff;
 const DIM: u32 = 0x9aa3b2;
+const OK_TEXT: u32 = 0x7fd19b;
 const LINE: u32 = 0x333843;
 const SELECTED: u32 = 0x2a3550;
 
@@ -56,6 +58,7 @@ pub struct Collab {
     focus: FocusHandle,
     ui: Ui,
     selected: Option<ProjectId>,
+    tab: Tab,
     shown: Option<(ProjectId, JoinLink, Qr)>,
     message: Option<String>,
     seen_rev: u64,
@@ -79,6 +82,7 @@ impl Collab {
             focus: cx.focus_handle(),
             ui: Ui::default(),
             selected: None,
+            tab: Tab::Share,
             shown: None,
             message: None,
             seen_rev: 0,
@@ -141,6 +145,12 @@ impl Collab {
                         if n.is_multiple_of(12) {
                             this.refresh_requests(cx);
                         }
+                        if n == 1 || n.is_multiple_of((RE_AUTH_MS / 250) as u32) {
+                            this.sync_joined(cx);
+                        }
+                        if n == 1 || n.is_multiple_of((PRESENCE_REFRESH_MS / 250) as u32) {
+                            this.report_here(cx);
+                        }
                     })
                     .is_ok();
                 if !alive {
@@ -174,14 +184,47 @@ impl Collab {
         .detach();
     }
 
+    /// Re-read each joined project from its host (the re-authorisation poll).
+    fn sync_joined(&mut self, cx: &mut Context<Self>) {
+        let me = self.net.me();
+        let ids: Vec<ProjectId> = self.shared.read(|l| l.entries().iter().filter(|e| e.host != me).map(|e| e.id.clone()).collect());
+        for id in ids {
+            let (net, shared, pid) = (self.net.clone(), self.shared.clone(), id.clone());
+            let before = self.shared.read(|l| l.entry(&id).map(|e| e.role.clone()));
+            self.net_task(cx, async move { net.sync(&shared, &pid).await }, move |this, r, _| match r {
+                Ok(Standing::Member(role)) if before.as_ref() != Some(&role) => this.say(format!("Your role in {id} is now {}", role_name(&role))),
+                Ok(Standing::Out) => this.say(format!("You were removed from {id}")),
+                Ok(Standing::Banned) => this.say(format!("You are banned from {id}")),
+                _ => {}
+            });
+        }
+    }
+
+    /// Say this app is open: to the hosts of joined projects, and in the presence of hosted ones.
+    fn report_here(&mut self, cx: &mut Context<Self>) {
+        let me = self.net.me();
+        let now = now_ms();
+        let entries: Vec<(ProjectId, bool)> = self.shared.read(|l| l.entries().iter().map(|e| (e.id.clone(), e.host == me)).collect());
+        for (id, hosted) in entries {
+            if hosted {
+                self.shared.note_here(&id, &me, "collab", Activity::Active, now);
+            } else {
+                let (net, shared) = (self.net.clone(), self.shared.clone());
+                self.net_task(cx, async move { net.here(&shared, &id, "collab", Activity::Active).await }, |_, _, _| {});
+            }
+        }
+    }
+
     fn refresh_requests(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<ProjectId> = self.shared.read(|l| l.requests().iter().map(|r| r.project.clone()).collect());
         for id in ids {
             let (net, shared, pid) = (self.net.clone(), self.shared.clone(), id.clone());
-            self.net_task(cx, async move { net.refresh(&shared, &pid, now_ms()).await }, move |this, r, _| match r {
+            self.net_task(cx, async move { net.refresh(&shared, &pid, now_ms()).await }, move |this, r, cx| match r {
                 Ok(Standing::Member(role)) => {
                     this.selected = Some(id.clone());
                     this.say(format!("You are in, as {}", role_name(&role)));
+                    this.report_here(cx);
+                    this.sync_joined(cx);
                 }
                 Ok(Standing::Out) => this.say("The host turned the request away"),
                 Ok(Standing::Banned) => this.say("You are banned from that project"),
@@ -197,6 +240,7 @@ impl Collab {
                 Ok(id) => {
                     self.selected = Some(id.clone());
                     self.say(format!("Created {title} ({id})"));
+                    self.report_here(cx);
                 }
                 Err(e) => self.say(format!("Could not create it: {e}")),
             },
@@ -232,6 +276,7 @@ impl Collab {
                 let at = self.selected.as_ref().and_then(|s| ids.iter().position(|i| i == s)).unwrap_or(0) as i32;
                 self.selected = Some(ids[(at + d).clamp(0, ids.len() as i32 - 1) as usize].clone());
             }
+            Action::Tab(t) => self.tab = t,
             Action::Quit => cx.quit(),
         }
     }
@@ -248,10 +293,12 @@ impl Collab {
         };
         self.say("Asking the host…");
         let (net, shared, l) = (self.net.clone(), self.shared.clone(), link.clone());
-        self.net_task(cx, async move { net.join(&shared, &l, now_ms()).await }, move |this, r, _| match r {
+        self.net_task(cx, async move { net.join(&shared, &l, now_ms()).await }, move |this, r, cx| match r {
             Ok(Standing::Member(role)) => {
                 this.selected = Some(link.project.clone());
                 this.say(format!("join: in as {}", role_name(&role)));
+                this.report_here(cx);
+                this.sync_joined(cx);
             }
             Ok(Standing::Pending) => this.say("join: waiting for the host to let you in"),
             Ok(Standing::Out) => this.say("join: the host did not let you in"),
@@ -550,10 +597,118 @@ impl Collab {
                 format!("{} · host {}", role_name(&entry.role), short_id(&entry.host))
             },
         ));
-        if !hosted {
-            return main;
+        let tab = self.tab_for(hosted);
+        let mut tabs = div().flex().flex_row().gap_1().pb_1().border_b_1().border_color(rgb(LINE));
+        for (t, label) in [(Tab::Share, "Share (Ctrl+1)"), (Tab::People, "People (Ctrl+2)"), (Tab::Activity, "Activity (Ctrl+3)")] {
+            if t == Tab::Share && !hosted {
+                continue;
+            }
+            tabs = tabs
+                .child(self.button(eid(format!("tab-{label}")), label, if t == tab { BUTTON_ON } else { BUTTON }, cx, move |this, _| this.tab = t));
         }
+        main = main.child(tabs);
         let now = now_ms();
+        let view = if hosted { self.shared.view_for(&id, &self.net.me(), now).ok() } else { self.shared.view(&id) };
+        match tab {
+            Tab::Share => self.share(main, &id, now, cx),
+            Tab::People => self.people(main, &id, hosted, view.as_ref(), cx),
+            Tab::Activity => self.activity(main, view.as_ref()),
+        }
+    }
+
+    fn tab_for(&self, hosted: bool) -> Tab {
+        if self.tab == Tab::Share && !hosted { Tab::People } else { self.tab }
+    }
+
+    fn name(&self, u: &weirdnet_songnotes::UserId) -> String {
+        if *u == self.net.me() { "you".into() } else { short_id(u) }
+    }
+
+    fn people(&self, mut main: Stateful<Div>, id: &ProjectId, hosted: bool, view: Option<&ProjectView>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Some(v) = view else {
+            return main.child(div().text_sm().text_color(rgb(DIM)).child("Asking the host who is here…"));
+        };
+        main = main.child(Self::heading(format!("People ({})", v.people.len())));
+        for p in &v.people {
+            let apps = if p.apps.is_empty() {
+                "offline".to_string()
+            } else {
+                p.apps
+                    .iter()
+                    .map(|h| format!("in {}{}", h.app, if h.activity == Activity::Idle { " (idle)" } else { "" }))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let mut row = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(div().w(px(110.0)).text_sm().text_color(rgb(TEXT)).child(self.name(&p.user)))
+                .child(div().w(px(80.0)).text_sm().text_color(rgb(TEXT)).child(role_name(&p.role)))
+                .child(div().w(px(180.0)).text_sm().text_color(rgb(if p.apps.is_empty() { DIM } else { OK_TEXT })).child(apps));
+            if hosted && p.user != v.host {
+                for r in [EDITOR, ENGINEER, VIEWER, LISTENER] {
+                    if p.role.as_str() == r {
+                        continue;
+                    }
+                    let (pid, u) = (id.clone(), p.user.clone());
+                    row = row.child(self.button(
+                        eid(format!("role-{}-{r}", p.user)),
+                        format!("→ {}", role_name(&RoleId::new(r))),
+                        BUTTON,
+                        cx,
+                        move |t, _| match t.shared.write(|l| l.set_role(&pid, &u, r, now_ms())) {
+                            Ok(()) => t.say(format!("{} is now {}", short_id(&u), role_name(&RoleId::new(r)))),
+                            Err(e) => t.say(format!("Could not change the role: {e}")),
+                        },
+                    ));
+                }
+                let (pid, u) = (id.clone(), p.user.clone());
+                row = row.child(self.button(eid(format!("kick-{}", p.user)), "Remove", NO, cx, move |t, _| {
+                    match t.shared.write(|l| l.kick(&pid, &u, now_ms())) {
+                        Ok(()) => t.say(format!("Removed {}", short_id(&u))),
+                        Err(e) => t.say(format!("Could not remove: {e}")),
+                    }
+                }));
+                let (pid, u) = (id.clone(), p.user.clone());
+                row = row.child(self.button(eid(format!("ban-{}", p.user)), "Ban", NO, cx, move |t, _| {
+                    match t.shared.write(|l| l.ban(&pid, &u, now_ms())) {
+                        Ok(()) => t.say(format!("Banned {}", short_id(&u))),
+                        Err(e) => t.say(format!("Could not ban: {e}")),
+                    }
+                }));
+            }
+            main = main.child(row);
+        }
+        main
+    }
+
+    fn activity(&self, mut main: Stateful<Div>, view: Option<&ProjectView>) -> Stateful<Div> {
+        let Some(v) = view else {
+            return main.child(div().text_sm().text_color(rgb(DIM)).child("Asking the host…"));
+        };
+        let note = if v.audit_verifies() { "every entry is signed by whoever acted" } else { "some entries fail their signature" };
+        let scope = if v.host == self.net.me() { "All activity" } else { "Activity you are part of" };
+        main = main.child(Self::heading(format!("{scope} ({}) · {note}", v.audit.len())));
+        let now = now_ms();
+        for e in v.audit.iter().rev() {
+            let ago = collab_desktop::text::ago(e.at_ms, now);
+            main = main.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(div().w(px(90.0)).text_xs().text_color(rgb(DIM)).child(ago))
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(audit_line(e, |u| self.name(u)))),
+            );
+        }
+        main
+    }
+
+    fn share(&self, mut main: Stateful<Div>, id: &ProjectId, now: i64, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.clone();
         let links = div()
             .flex()
             .flex_row()
@@ -592,12 +747,6 @@ impl Collab {
                     .child(self.button(eid(format!("ok-{u}")), "Let in (Ctrl+A)", OK, cx, move |t, _| t.decide(&a.0, &a.1, true)))
                     .child(self.button(eid(format!("no-{u}")), "Turn away (Ctrl+D)", NO, cx, move |t, _| t.decide(&d.0, &d.1, false))),
             );
-        }
-        let members: Vec<(String, String)> =
-            self.shared.read(|l| l.hosted(&id).map(|p| p.members().map(|m| (short_id(&m.user), role_name(&m.role))).collect()).unwrap_or_default());
-        main = main.child(Self::heading(format!("Members ({})", members.len())));
-        for (u, r) in members {
-            main = main.child(div().text_sm().text_color(rgb(TEXT)).child(format!("{u} · {r}")));
         }
         let links: Vec<_> = self.shared.read(|l| l.links(&id).into_iter().cloned().collect());
         main = main.child(Self::heading(format!("Links ({})", links.len())));
