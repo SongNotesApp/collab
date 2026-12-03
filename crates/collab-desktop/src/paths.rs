@@ -22,6 +22,11 @@ pub fn library(home: &std::path::Path) -> PathBuf {
     home.join("library.json")
 }
 
+/// The contact book and direct messages.
+pub fn contacts(home: &std::path::Path) -> PathBuf {
+    home.join("contacts.json")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

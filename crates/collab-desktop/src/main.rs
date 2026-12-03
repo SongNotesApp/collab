@@ -5,7 +5,9 @@
 //! `$XDG_DATA_HOME/songnotes/collab`); `COLLAB_LISTEN` is a comma-separated list of listen
 //! addresses (default all interfaces, TCP and QUIC, any port); `COLLAB_DISCOVERY=off` turns peer
 //! discovery off; `COLLAB_LINK_ADDRS=1` puts this node's direct addresses in links it makes;
-//! `COLLAB_LOG` prints what happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts).
+//! `COLLAB_NAME` is the name your contact link suggests; `COLLAB_PRESENCE=PEER_ID@ADDR` is a
+//! presence directory to publish to and list who is online from; `COLLAB_LOG` prints what
+//! happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts).
 
 mod app;
 
@@ -51,7 +53,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = Identity::load_or_create(&paths::identity(&home))?;
     let library_path = paths::library(&home);
     let library = Library::load(identity.key().clone(), &library_path)?;
-    let shared = Arc::new(Shared::new(library));
+    let contacts_path = paths::contacts(&home);
+    let contacts = Arc::new(collab_core::social::load_contacts(identity.key(), &contacts_path)?);
+    let shared = Arc::new(Shared::with_contacts(library, contacts));
+    let name = std::env::var("COLLAB_NAME")
+        .ok()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| format!("SongNotes {}", collab_desktop::text::short_id(&weirdnet_songnotes::UserId::of_keypair(identity.key()))));
+    let directory = match std::env::var("COLLAB_PRESENCE") {
+        Ok(s) if !s.is_empty() => Some(collab_core::Directory::parse(&s).ok_or("COLLAB_PRESENCE: expected PEER_ID@ADDR")?),
+        _ => None,
+    };
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("collab-net").build()?;
     let net = {
         let _guard = rt.enter();
@@ -69,7 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     let tiling = tiling_detected(|k| std::env::var(k).ok());
-    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, log, tiling, link };
+    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, contacts_path, name, directory, log, tiling, link };
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
         let options = WindowOptions {

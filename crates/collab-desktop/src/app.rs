@@ -38,6 +38,8 @@ const OK_TEXT: u32 = 0x7fd19b;
 const LINE: u32 = 0x333843;
 const SELECTED: u32 = 0x2a3550;
 
+mod social;
+
 /// The reactions the chat offers.
 const REACTIONS: [&str; 4] = ["👍", "❤", "😂", "🎵"];
 
@@ -47,6 +49,9 @@ pub struct Parts {
     pub net: Arc<Net>,
     pub rt: tokio::runtime::Handle,
     pub library_path: PathBuf,
+    pub contacts_path: PathBuf,
+    pub name: String,
+    pub directory: Option<collab_core::Directory>,
     pub log: bool,
     pub tiling: bool,
     pub link: Option<String>,
@@ -71,6 +76,15 @@ pub struct Collab {
     perm_person: Option<UserId>,
     why: Option<String>,
     notified: std::collections::BTreeSet<String>,
+    contacts_path: PathBuf,
+    my_name: String,
+    directory: Option<collab_core::Directory>,
+    contacts_open: bool,
+    contact: Option<UserId>,
+    saved_contacts: Option<weirdnet_contacts::Snapshot>,
+    presences: std::collections::BTreeMap<UserId, Option<weirdnet_contacts::PresenceView>>,
+    presence_seq: u64,
+    show_my_qr: bool,
 }
 
 /// What a chip does when clicked.
@@ -103,7 +117,19 @@ impl Collab {
             perm_person: None,
             why: None,
             notified: Default::default(),
+            contacts_path: p.contacts_path,
+            my_name: p.name,
+            directory: p.directory,
+            contacts_open: false,
+            contact: None,
+            saved_contacts: None,
+            presences: Default::default(),
+            presence_seq: 0,
+            show_my_qr: false,
         };
+        c.saved_contacts = Some(c.shared.contacts().snapshot());
+        c.announce_messages(false);
+        c.set_online();
         c.selected = c.shared.read(|l| l.entries().first().map(|e| e.id.clone()));
         if let Some(link) = p.link {
             c.open_link(&link);
@@ -165,6 +191,16 @@ impl Collab {
                         }
                         if n.is_multiple_of(4) {
                             this.pull_chats(cx);
+                            this.save_contacts(cx);
+                        }
+                        if n.is_multiple_of(8) {
+                            this.deliver(cx);
+                        }
+                        if n == 2 || n.is_multiple_of(40) {
+                            this.refresh_contacts(cx);
+                        }
+                        if n == 3 || n.is_multiple_of(80) {
+                            this.directory_tick(cx);
                         }
                         if n == 1 || n.is_multiple_of((PRESENCE_REFRESH_MS / 250) as u32) {
                             this.report_here(cx);
@@ -264,15 +300,29 @@ impl Collab {
             },
             Action::Join(text) => self.join(text, cx),
             Action::Say(text) => self.say_chat(text, cx),
+            Action::Contacts => {
+                self.contacts_open = !self.contacts_open;
+                if self.contacts_open {
+                    self.refresh_contacts(cx);
+                }
+            }
+            Action::AddContact(text) => self.add_contact(&text, cx),
+            Action::Dm(text) => self.send_dm(text, cx),
             Action::Paste => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     match self.ui.focus {
                         Focus::NewTitle => self.ui.title.insert(&t),
                         Focus::JoinLink => self.ui.join.insert(&t),
                         Focus::Chat => self.ui.chat.insert(&t),
+                        Focus::AddContact => self.ui.add_contact.insert(&t),
+                        Focus::Dm => self.ui.dm.insert(&t),
                         Focus::None => {}
                     }
                 }
+            }
+            Action::Copy if self.contacts_open => {
+                cx.write_to_clipboard(ClipboardItem::new_string(self.my_contact_link().to_uri()));
+                self.say("Contact link copied");
             }
             Action::Copy => {
                 if let Some((_, l, _)) = &self.shown {
@@ -529,6 +579,11 @@ impl Collab {
             .bg(rgb(PANEL))
             .overflow_y_scroll()
             .child(div().text_xs().text_color(rgb(DIM)).child(format!("You: {}", short_id(&me))))
+            .child({
+                let n = self.shared.contacts().requests().len();
+                let label = if n > 0 { format!("Contacts (Ctrl+K) · {n} new") } else { "Contacts (Ctrl+K)".to_string() };
+                self.button("contacts-btn", label, if self.contacts_open { BUTTON_ON } else { BUTTON }, cx, |t, cx| t.act(Action::Contacts, cx))
+            })
             .child(Self::heading("Projects"));
         for e in &entries {
             let sel = self.selected.as_ref() == Some(&e.id);
@@ -547,6 +602,7 @@ impl Collab {
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             this.selected = Some(id.clone());
+                            this.contacts_open = false;
                             cx.notify();
                         }),
                     )
@@ -705,11 +761,9 @@ impl Collab {
                     }
                 }));
                 let (pid, u) = (id.clone(), p.user.clone());
-                row = row.child(self.button(eid(format!("ban-{}", p.user)), "Ban", NO, cx, move |t, _| {
-                    match t.shared.write(|l| l.ban(&pid, &u, now_ms())) {
-                        Ok(()) => t.say(format!("Banned {}", short_id(&u))),
-                        Err(e) => t.say(format!("Could not ban: {e}")),
-                    }
+                row = row.child(self.button(eid(format!("ban-{}", p.user)), "Ban", NO, cx, move |t, _| match t.shared.ban(&pid, &u, now_ms()) {
+                    Ok(()) => t.say(format!("Banned {}", short_id(&u))),
+                    Err(e) => t.say(format!("Could not ban: {e}")),
                 }));
             }
             main = main.child(row);
@@ -1254,7 +1308,11 @@ impl Render for Collab {
             .flex_col()
             .bg(rgb(BG))
             .child(self.title_bar(cx))
-            .child(div().flex_1().min_h_0().flex().flex_row().child(self.sidebar(cx)).child(self.project(cx)))
+            .child(div().flex_1().min_h_0().flex().flex_row().child(self.sidebar(cx)).child(if self.contacts_open {
+                self.contacts_pane(cx).into_any_element()
+            } else {
+                self.project(cx).into_any_element()
+            }))
             .child(div().flex_none().px_3().py_1().text_sm().text_color(rgb(DIM)).child(self.message.clone().unwrap_or_default()));
         if !window.is_maximized() && matches!(window.window_decorations(), Decorations::Client { .. }) {
             for e in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right, Edge::TopLeft, Edge::TopRight, Edge::BottomLeft, Edge::BottomRight] {

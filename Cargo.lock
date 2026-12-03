@@ -1136,7 +1136,9 @@ dependencies = [
  "gpui_platform",
  "tokio",
  "weirdnet-collab",
+ "weirdnet-contacts",
  "weirdnet-net",
+ "weirdnet-presence",
  "weirdnet-songnotes",
 ]
 

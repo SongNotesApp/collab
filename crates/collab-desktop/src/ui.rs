@@ -48,6 +48,10 @@ pub enum Focus {
     JoinLink,
     /// A chat message.
     Chat,
+    /// A contact link to add.
+    AddContact,
+    /// A direct message.
+    Dm,
 }
 
 /// The parts of a project.
@@ -94,6 +98,12 @@ pub enum Action {
     Join(String),
     /// Post this to the project chat.
     Say(String),
+    /// Show or hide the contacts.
+    Contacts,
+    /// Add a contact from this link.
+    AddContact(String),
+    /// Send this to the open conversation.
+    Dm(String),
     /// Paste the clipboard into the focused field.
     Paste,
     /// Copy the link on show.
@@ -127,6 +137,10 @@ pub struct Ui {
     pub join: Field,
     /// The chat message being written.
     pub chat: Field,
+    /// The contact link to add.
+    pub add_contact: Field,
+    /// The direct message being written.
+    pub dm: Field,
 }
 
 /// The modifier keys that matter here.
@@ -145,6 +159,8 @@ impl Ui {
             Focus::NewTitle => Some(&mut self.title),
             Focus::JoinLink => Some(&mut self.join),
             Focus::Chat => Some(&mut self.chat),
+            Focus::AddContact => Some(&mut self.add_contact),
+            Focus::Dm => Some(&mut self.dm),
         }
     }
 
@@ -182,6 +198,10 @@ impl Ui {
                     self.focus = Focus::Chat;
                     None
                 }
+                ("k", _) => {
+                    self.focus = Focus::None;
+                    Some(Action::Contacts)
+                }
                 _ => None,
             };
         }
@@ -192,13 +212,15 @@ impl Ui {
                 "backspace" => f.backspace(),
                 "enter" => {
                     let t = f.take();
-                    if focus != Focus::Chat {
+                    if focus != Focus::Chat && focus != Focus::Dm {
                         self.focus = Focus::None;
                     }
                     if !t.is_empty() {
                         return Some(match focus {
                             Focus::NewTitle => Action::Create(t),
                             Focus::Chat => Action::Say(t),
+                            Focus::Dm => Action::Dm(t),
+                            Focus::AddContact => Action::AddContact(t),
                             _ => Action::Join(t),
                         });
                     }
@@ -296,5 +318,20 @@ mod tests {
         ui.key("escape", None, NO);
         ui.key("t", None, CTRL);
         assert_eq!(ui.focus, Focus::Chat);
+    }
+
+    #[test]
+    fn contacts_add_a_link_and_a_conversation_keeps_the_keyboard() {
+        let mut ui = Ui { focus: Focus::Chat, ..Default::default() };
+        assert_eq!(ui.key("k", None, CTRL), Some(Action::Contacts));
+        assert_eq!(ui.focus, Focus::None, "Ctrl+K leaves any field");
+        ui.focus = Focus::AddContact;
+        typed(&mut ui, "weirdnet-contact://x");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::AddContact("weirdnet-contact://x".into())));
+        assert_eq!(ui.focus, Focus::None);
+        ui.focus = Focus::Dm;
+        typed(&mut ui, "hello");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::Dm("hello".into())));
+        assert_eq!(ui.focus, Focus::Dm);
     }
 }
