@@ -481,12 +481,16 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 name = "collab-core"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.3.4",
+ "qrcode",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
  "weirdnet-collab",
  "weirdnet-contacts",
  "weirdnet-net",
+ "weirdnet-service",
  "weirdnet-songnotes",
 ]
 
@@ -2894,6 +2898,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4046,10 +4056,11 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-collab"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "647ad4f5e616113c238e8a82bcd47fe6b9d22d5a6f7943369ecb0f28f50dcbc1"
+checksum = "3c11fb59b6be7cc5d86233ae8fdaaeeba2040e971502f3da691a3d3f65d45af2"
 dependencies = [
+ "getrandom 0.3.4",
  "serde",
  "thiserror 2.0.21",
  "weirdnet-contacts",
@@ -4142,9 +4153,9 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-songnotes"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81ebe90dec6a8253436f88f16e377c1439f9cadd31f4b3e370ab92387cd2f926"
+checksum = "fc202db0076f7546b6eaf387b05deeba31ad53314f30f8518fee867cd4e6c4e0"
 dependencies = [
  "thiserror 2.0.21",
  "weirdnet-collab",

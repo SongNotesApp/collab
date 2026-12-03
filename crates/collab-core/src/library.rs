@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
-use weirdnet_collab::{Approval, Ctx, Explained, InviteSpec, Permission, Project, ProjectId, Redeemed, RoleId};
+use weirdnet_collab::{Approval, Ctx, Explained, InviteSpec, InviteState, Permission, Project, ProjectId, RecordId, Redeemed, RoleId};
 use weirdnet_songnotes::{AnyLink, DeepLink, JoinLink, Keypair, Panel, UserId, roles};
 
 /// One project in the list.
@@ -34,6 +34,19 @@ pub enum Opened {
     UnknownProject(DeepLink),
 }
 
+/// Where someone stands in a project you host.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Standing {
+    /// A member with this role.
+    Member(RoleId),
+    /// Waiting for you.
+    Pending,
+    /// Not in: never asked, turned away, kicked or the link was revoked.
+    Out,
+    /// Banned.
+    Banned,
+}
+
 /// Why a library call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum LibError {
@@ -46,6 +59,9 @@ pub enum LibError {
     /// The permission model refused.
     #[error("{0}")]
     Collab(#[from] weirdnet_collab::Error),
+    /// The link does not name its host.
+    #[error("the link does not say who hosts the project")]
+    NoHost,
     /// A link did not parse.
     #[error("{0}")]
     Link(#[from] weirdnet_songnotes::LinkError),
@@ -57,10 +73,27 @@ pub enum LibError {
     Io(#[from] std::io::Error),
 }
 
+/// A join this app asked for and the host has not answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Request {
+    /// The link used, as text.
+    pub link: String,
+    /// The project.
+    pub project: ProjectId,
+    /// Its title, if the host said.
+    pub title: Option<String>,
+    /// The host.
+    pub host: UserId,
+    /// When it was asked, milliseconds since the epoch.
+    pub since_ms: i64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     entries: BTreeMap<ProjectId, Entry>,
     hosted: BTreeMap<ProjectId, Project>,
+    #[serde(default)]
+    requests: BTreeMap<ProjectId, Request>,
 }
 
 /// The app's projects.
@@ -119,8 +152,8 @@ impl Library {
 
     /// Start a project you host. Returns its id.
     pub fn create(&mut self, title: &str, now: i64) -> Result<ProjectId, LibError> {
-        // RandomState is seeded randomly per process, so the suffix differs between runs
-        let salt = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), (now, title)).to_le_bytes();
+        let mut salt = [0u8; 3];
+        getrandom::fill(&mut salt).expect("the OS random source failed");
         let id = project_id(title, &salt);
         let project = Project::new(&id, &self.me, roles(), now)?;
         let pid = project.id().clone();
@@ -157,7 +190,7 @@ impl Library {
         let me = self.me.clone();
         let p = self.hosted_mut(id)?;
         let inv = p.create_invite(&me, InviteSpec { role: RoleId::new(role), to: None, expires_ms: now + ttl_ms, max_uses, approval }, now)?;
-        Ok(JoinLink::new(id.clone(), inv.id))
+        Ok(JoinLink::new(id.clone(), inv.id).with_host(self.me()))
     }
 
     /// A direct invite to a contact, as a link only they can use.
@@ -167,7 +200,7 @@ impl Library {
         let spec =
             InviteSpec { role: RoleId::new(role), to: Some(user.clone()), expires_ms: now + ttl_ms, max_uses: Some(1), approval: Approval::Auto };
         let inv = p.create_invite(&me, spec, now)?;
-        Ok(JoinLink::new(id.clone(), inv.id))
+        Ok(JoinLink::new(id.clone(), inv.id).with_host(self.me()))
     }
 
     /// Someone asked to join through `link` (this app is the host): in, or waiting.
@@ -179,9 +212,63 @@ impl Library {
 
     /// The host let you in (this app joined): remember the project.
     pub fn joined(&mut self, id: &ProjectId, title: &str, host: &UserId, role: &RoleId, now: i64) {
+        self.saved.requests.remove(id);
         self.saved
             .entries
             .insert(id.clone(), Entry { id: id.clone(), title: title.to_string(), host: host.clone(), role: role.clone(), since_ms: now });
+    }
+
+    /// You asked to join and the host has not let you in yet: remember the request.
+    pub fn requested(&mut self, link: &JoinLink, title: Option<String>, now: i64) -> Result<(), LibError> {
+        let host = link.host.clone().ok_or(LibError::NoHost)?;
+        self.saved
+            .requests
+            .insert(link.project.clone(), Request { link: link.to_string(), project: link.project.clone(), title, host, since_ms: now });
+        Ok(())
+    }
+
+    /// Joins waiting for a host, newest first.
+    pub fn requests(&self) -> Vec<&Request> {
+        let mut v: Vec<&Request> = self.saved.requests.values().collect();
+        v.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then(a.project.cmp(&b.project)));
+        v
+    }
+
+    /// Drop a join request (the host turned you away, or you gave up).
+    pub fn forget_request(&mut self, id: &ProjectId) -> Option<Request> {
+        self.saved.requests.remove(id)
+    }
+
+    /// The links of a project you host, oldest first, with their use and state.
+    pub fn links(&self, id: &ProjectId) -> Vec<&InviteState> {
+        let mut v: Vec<&InviteState> = self.saved.hosted.get(id).map(|p| p.invites().collect()).unwrap_or_default();
+        v.sort_by(|a, b| a.invite.created_ms.cmp(&b.invite.created_ms).then(a.invite.id.cmp(&b.invite.id)));
+        v
+    }
+
+    /// The link text for one of your invites.
+    pub fn link_for(&self, id: &ProjectId, invite: &RecordId) -> JoinLink {
+        JoinLink::new(id.clone(), invite.clone()).with_host(self.me())
+    }
+
+    /// Revoke a link. With `end_sessions`, people who came in through it leave. Returns who left.
+    pub fn revoke_link(&mut self, id: &ProjectId, invite: &RecordId, end_sessions: bool, now: i64) -> Result<Vec<UserId>, LibError> {
+        let me = self.me.clone();
+        Ok(self.hosted_mut(id)?.revoke_invite(&me, invite, end_sessions, now)?)
+    }
+
+    /// Where `who` stands in a project you host.
+    pub fn status_of(&self, id: &ProjectId, who: &UserId) -> Result<Standing, LibError> {
+        let p = self.saved.hosted.get(id).ok_or(LibError::UnknownProject)?;
+        Ok(if p.is_banned(who) {
+            Standing::Banned
+        } else if let Some(m) = p.member(who) {
+            Standing::Member(m.role.clone())
+        } else if p.pending().iter().any(|r| &r.user == who) {
+            Standing::Pending
+        } else {
+            Standing::Out
+        })
     }
 
     /// People waiting for approval in a project you host.

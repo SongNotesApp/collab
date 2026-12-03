@@ -40,12 +40,16 @@ impl Identity {
         }
         let bytes = self.key.to_protobuf_encoding().map_err(|e| io::Error::other(e.to_string()))?;
         let tmp = path.with_extension("part");
-        fs::write(&tmp, bytes)?;
+        let _ = fs::remove_file(&tmp);
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+            use std::os::unix::fs::OpenOptionsExt;
+            // created readable by the owner only, so the key is never briefly open to others
+            opts.mode(0o600);
         }
+        std::io::Write::write_all(&mut opts.open(&tmp)?, &bytes)?;
         fs::rename(tmp, path)
     }
 

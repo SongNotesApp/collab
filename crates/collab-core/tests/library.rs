@@ -118,3 +118,37 @@ fn the_library_saves_and_loads() {
     assert!(empty.entries().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn qr_codes_and_requests_and_link_listing() {
+    let q = collab_core::Qr::new("weirdnet-songnotes://join/p.i").unwrap();
+    assert_eq!(q.dark.len(), q.width * q.width);
+    assert!(q.is_dark(0, 0) && q.is_dark(6, 6) && !q.is_dark(7, 7), "finder pattern corners");
+    assert_eq!(q.to_text(2).lines().count(), q.width + 4);
+
+    let host = weirdnet_songnotes::Keypair::generate_ed25519();
+    let mut lib = collab_core::Library::new(host.clone());
+    let pid = lib.create("A", 1).unwrap();
+    let a = lib.share_link(&pid, "viewer", 1000, Some(2), weirdnet_collab::Approval::Auto, 2).unwrap();
+    let b = lib.share_link(&pid, "editor", 1000, None, weirdnet_collab::Approval::HostApproves, 3).unwrap();
+    let ids: Vec<_> = lib.links(&pid).iter().map(|s| s.invite.id.clone()).collect();
+    assert_eq!(ids, vec![a.invite.clone(), b.invite.clone()]);
+    assert_eq!(lib.link_for(&pid, &a.invite), a);
+    lib.revoke_link(&pid, &a.invite, false, 4).unwrap();
+    assert!(lib.links(&pid)[0].revoked_ms.is_some());
+
+    // a join request survives save and load
+    let mut guest = collab_core::Library::new(weirdnet_songnotes::Keypair::generate_ed25519());
+    assert!(matches!(
+        guest.requested(&weirdnet_songnotes::JoinLink::new(pid.clone(), b.invite.clone()), None, 5),
+        Err(collab_core::LibError::NoHost)
+    ));
+    guest.requested(&b, Some("A".into()), 5).unwrap();
+    let dir = std::env::temp_dir().join(format!("collab-req-{}", std::process::id()));
+    let path = dir.join("library.json");
+    guest.save(&path).unwrap();
+    let back = collab_core::Library::load(weirdnet_songnotes::Keypair::generate_ed25519(), &path).unwrap();
+    assert_eq!(back.requests().len(), 1);
+    assert_eq!(back.requests()[0].title.as_deref(), Some("A"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
