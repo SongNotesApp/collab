@@ -85,9 +85,20 @@ if [ -n "$dmbin" ]; then
   check "it ducks while the host talks" waitfor "$out/dm.log" "duck gain 0\.[0-9]* talking true" 200
 fi
 
+say "== the host types the editor's volume (B) =="
+focus "$hw"; click_in "$hw" ${VOL_X:-400} ${VOL_Y:-351}; sleep 0.3
+xdotool key BackSpace BackSpace BackSpace BackSpace BackSpace; xdotool type --delay 40 "50"; xdotool key Return
+check "a typed 50 sets the volume to 50%" waitfor "$out/host.log" "collab: .* at 50%" 30
+sleep 1; shot 03b-volume-typed   # a repaint can lag the status line on the virtual display
+click_in "$hw" ${VOL_X:-400} ${VOL_Y:-351}; sleep 0.3
+xdotool key BackSpace BackSpace BackSpace BackSpace BackSpace; xdotool type --delay 40 "300"; xdotool key Return
+check "a typed 300 is held to 200% and the status says so" waitfor "$out/host.log" "limited to 200% (allowed 0 to 200%)" 30
+click_in "$hw" ${VOLSLIDER_X:-329} ${VOL_Y:-351}; sleep 0.5
+shot 03c-volume-slider-100   # the slider's middle stop: the field shows 100% again (see the screenshot)
+
 say "== the host mutes the editor for everyone =="
 m=$(mark "$out/guest.log")
-focus "$hw"; click_in "$hw" ${HOSTMUTE_X:-378} ${HOSTMUTE_Y:-351}
+focus "$hw"; click_in "$hw" ${HOSTMUTE_X:-475} ${HOSTMUTE_Y:-351}
 check "the editor's mic is forced off" sh -c "for i in \$(seq 60); do tail -n +$m '$out/guest.log' | grep -q '^talk: mic forced' && exit 0; sleep 0.1; done; exit 1"
 shot 04-host-muted
 

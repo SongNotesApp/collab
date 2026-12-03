@@ -85,8 +85,10 @@ shot 08-guest-people
 say "== C3: role change, activity, remove =="
 focus "$hw"
 changed=$(date +%s%N)
-xdotool mousemove 722 323 click 1
-check "a click on the role button makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
+xdotool mousemove 742 323 click 1; sleep 0.5
+shot 08b-host-role-list
+xdotool mousemove ${EDITOR_X:-742} ${EDITOR_Y:-350} click 1
+check "picking Editor from the role list makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
 check "the role change reaches the guest app within the re-authorisation interval (5 s) plus a second" waitfor "$out/guest.log" "is now Editor" 60
 say "role change seen by the guest after $(( ($(date +%s%N) - changed) / 1000000 )) ms"
 xdotool key ctrl+3; sleep 0.5
@@ -94,7 +96,7 @@ shot 09-host-activity
 focus "$gw"; xdotool key ctrl+3; sleep 0.5
 shot 10-guest-activity
 focus "$hw"; xdotool key ctrl+2; sleep 0.5
-xdotool mousemove 327 360 click 1
+xdotool mousemove 840 323 click 1
 check "a click on Remove removes the guest" waitfor "$out/host.log" "collab: Removed" 30
 check "the guest app hears it was removed" waitfor "$out/guest.log" "You were removed" 70
 sleep 0.5

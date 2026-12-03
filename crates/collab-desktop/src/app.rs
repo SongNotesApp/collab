@@ -9,15 +9,15 @@ use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, Decorations, Div, ElementId, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, div, prelude::*, px,
-    rgb,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, anchored, deferred, div,
+    point, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use weirdnet_collab::{ConsentGrant, Ctx, Duration as ConsentDuration, Effect, Permission, RecordId, Subject};
 use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line, decision_word, why_lines};
-use weirdnet_songnotes::{Activity, ConsentRequest, EDITOR, ENGINEER, JoinLink, LISTENER, ProjectId, ProjectView, RoleId, UserId, VIEWER};
+use weirdnet_songnotes::{Activity, ConsentRequest, EDITOR, JoinLink, ProjectId, ProjectView, RoleId, UserId};
 
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
@@ -83,6 +83,8 @@ pub struct Collab {
     my_name: String,
     directory: Option<collab_core::Directory>,
     contacts_open: bool,
+    /// Whose role list is open (one at a time; a pick or a click elsewhere closes it).
+    role_menu: Option<UserId>,
     contact: Option<UserId>,
     saved_contacts: Option<weirdnet_contacts::Snapshot>,
     presences: std::collections::BTreeMap<UserId, Option<weirdnet_contacts::PresenceView>>,
@@ -131,6 +133,7 @@ impl Collab {
             my_name: p.name,
             directory: p.directory,
             contacts_open: false,
+            role_menu: None,
             contact: None,
             saved_contacts: None,
             presences: Default::default(),
@@ -399,6 +402,19 @@ impl Collab {
             }
             Action::AddContact(text) => self.add_contact(&text, cx),
             Action::Dm(text) => self.send_dm(text, cx),
+            Action::Volume(user, text) => match (UserId::parse(&user), collab_core::text::typed_volume(&text)) {
+                (Ok(u), Ok((gain, held))) => {
+                    self.set_gain(&u, gain);
+                    let pct = collab_core::text::volume_percent(gain);
+                    self.say(if held {
+                        format!("{} limited to {pct} (allowed 0 to 200%)", self.name(&u))
+                    } else {
+                        format!("{} at {pct}", self.name(&u))
+                    });
+                }
+                (_, Err(e)) => self.say(e),
+                (Err(e), _) => self.say(e.to_string()),
+            },
             Action::Paste => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     match self.ui.focus {
@@ -407,6 +423,7 @@ impl Collab {
                         Focus::Chat => self.ui.chat.insert(&t),
                         Focus::AddContact => self.ui.add_contact.insert(&t),
                         Focus::Dm => self.ui.dm.insert(&t),
+                        Focus::Volume => self.ui.volume.insert(&t),
                         Focus::None => {}
                     }
                 }
@@ -833,22 +850,7 @@ impl Collab {
                 .child(div().w(px(180.0)).text_sm().text_color(rgb(if p.apps.is_empty() { DIM } else { OK_TEXT })).child(apps));
             row = self.talk_person(row, id, hosted, v, &p.user, cx);
             if hosted && p.user != v.host {
-                for r in [EDITOR, ENGINEER, VIEWER, LISTENER] {
-                    if p.role.as_str() == r {
-                        continue;
-                    }
-                    let (pid, u) = (id.clone(), p.user.clone());
-                    row = row.child(self.button(
-                        eid(format!("role-{}-{r}", p.user)),
-                        format!("→ {}", role_name(&RoleId::new(r))),
-                        BUTTON,
-                        cx,
-                        move |t, _| match t.shared.write(|l| l.set_role(&pid, &u, r, now_ms())) {
-                            Ok(()) => t.say(format!("{} is now {}", short_id(&u), role_name(&RoleId::new(r)))),
-                            Err(e) => t.say(format!("Could not change the role: {e}")),
-                        },
-                    ));
-                }
+                row = row.child(self.role_list(id, &p.user, &p.role, cx));
                 let (pid, u) = (id.clone(), p.user.clone());
                 row = row.child(self.button(eid(format!("kick-{}", p.user)), "Remove", NO, cx, move |t, _| {
                     match t.shared.write(|l| l.kick(&pid, &u, now_ms())) {
@@ -865,6 +867,41 @@ impl Collab {
             main = main.child(row);
         }
         main
+    }
+
+    /// A person's role as a list: the button shows it and opens the roles under it; a pick changes it.
+    fn role_list(&self, id: &ProjectId, user: &UserId, role: &RoleId, cx: &mut Context<Self>) -> Div {
+        let open = self.role_menu.as_ref() == Some(user);
+        let who = user.clone();
+        let mut d = div().flex().flex_col().child(self.button(
+            eid(format!("role-{user}")),
+            format!("Role: {} ▾", role_name(role)),
+            if open { BUTTON_ON } else { BUTTON },
+            cx,
+            move |t, _| t.role_menu = if t.role_menu.as_ref() == Some(&who) { None } else { Some(who.clone()) },
+        ));
+        if open {
+            let mut list =
+                div().flex().flex_col().min_w(px(110.0)).p_1().gap(px(2.0)).rounded_md().bg(rgb(BAR_BG)).border_1().border_color(rgb(LINE));
+            for r in collab_core::text::ASSIGNABLE_ROLES {
+                let (pid, u) = (id.clone(), user.clone());
+                list = list.child(self.button(
+                    eid(format!("role-{user}-{r}")),
+                    role_name(&RoleId::new(r)),
+                    if role.as_str() == r { BUTTON_ON } else { BUTTON },
+                    cx,
+                    move |t, _| {
+                        t.role_menu = None;
+                        match t.shared.write(|l| l.set_role(&pid, &u, r, now_ms())) {
+                            Ok(()) => t.say(format!("{} is now {}", short_id(&u), role_name(&RoleId::new(r)))),
+                            Err(e) => t.say(format!("Could not change the role: {e}")),
+                        }
+                    },
+                ));
+            }
+            d = d.child(deferred(anchored().offset(point(px(0.0), px(26.0))).snap_to_window().child(list)).with_priority(1));
+        }
+        d
     }
 
     // ---- chat (C4b) ---------------------------------------------------------------------------
@@ -1393,6 +1430,7 @@ impl Render for Collab {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     this.ui.focus = Focus::None;
+                    this.role_menu = None;
                     cx.notify();
                 }),
             )

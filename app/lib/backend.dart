@@ -18,7 +18,8 @@ export 'package:collab_app/src/rust/api.dart'
         ConversationScreen,
         DmLine,
         InviteCard,
-        QrImage;
+        QrImage,
+        RoleChoice;
 
 /// Everything the UI asks of the collab engine. The app uses [RustBackend]; widget tests use a
 /// fake. Dart holds no rules: every decision is the Rust driver's.
@@ -53,6 +54,8 @@ abstract class CollabBackend {
   void setPressed(bool pressed);
   void setDeaf(bool deaf);
   void setVolume(String user, double gain);
+  void typeVolume(String user, String text);
+  List<api.RoleChoice> assignableRoles();
   Future<void> muteMic(String? user, bool muted);
 }
 
@@ -114,6 +117,10 @@ class RustBackend implements CollabBackend {
   void setDeaf(bool deaf) => api.setDeaf(deaf: deaf);
   @override
   void setVolume(String user, double gain) => api.setVolume(user: user, gain: gain);
+  @override
+  void typeVolume(String user, String text) => api.typeVolume(user: user, text: text);
+  @override
+  List<api.RoleChoice> assignableRoles() => api.assignableRoles();
   @override
   Future<void> muteMic(String? user, bool muted) => api.muteMic(user: user, muted: muted);
 }

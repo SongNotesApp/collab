@@ -1302,6 +1302,23 @@ impl Driver {
         }
     }
 
+    /// Set the volume you hear `user` at from a typed percentage (see `text::typed_volume`); the message says what it became.
+    pub fn type_volume(&self, user: &str, text: &str) {
+        let Ok(u) = UserId::parse(user) else { return };
+        match crate::text::typed_volume(text) {
+            Ok((gain, held)) => {
+                self.set_volume(user, gain);
+                let pct = crate::text::volume_percent(gain);
+                self.say(if held {
+                    format!("{} limited to {pct} (allowed 0 to 200%)", self.name_of(&u))
+                } else {
+                    format!("{} at {pct}", self.name_of(&u))
+                });
+            }
+            Err(e) => self.say(e),
+        }
+    }
+
     /// Mute someone's mic, or everyone's (`user` none), in the selected project (`mic.manage`).
     pub async fn mute_mic(&self, user: Option<&str>, muted: bool) -> Result<(), String> {
         let t = self.talk.as_ref().ok_or("Talkback is off")?;

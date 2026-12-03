@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Every shown value you can change is editable (B). A person's talkback volume is typed as a percentage beside its slider, on the desktop (next to −, + and a new 0 to 200% slider) and on the phone; a typed value outside 0 to 200% is held to the edge and the status line says so. A person's role is picked from a list instead of one button per role, on both. `collab_core::text::{typed_volume, volume_percent, assignable_roles, MAX_VOLUME}` and `Driver::type_volume` hold the rules; the bridge exposes `type_volume` and `assignable_roles`.
+
 - The session transport and who may listen (CA, weirdnet-songnotes 0.11).
   - The collab app serves `/songnotes/transport` (`Net::transport`). Only you, members of a project you host, and their apps get in. A stage app on your machine opening a project you host makes it the session. You start, stop and retime it, and so does any member (or a member's app) whom that project allows `transport.control`.
   - Stage apps report their network peer through their own collab app, which vouches for it to the host. Asking `Peers` on the local channel returns each member app's `route.connect` decision for your audio. The host answers without queueing a consent question, and the stage app keeps the answer in a `PeerGate` for its stream authoriser.

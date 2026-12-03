@@ -106,6 +106,14 @@ void setDeaf({required bool deaf}) =>
 void setVolume({required String user, required double gain}) =>
     RustLib.instance.api.crateApiSetVolume(user: user, gain: gain);
 
+/// Set the volume you hear `user` at from a typed percentage ("80", "80%"); held to 0 to 200%, and the message says what it became.
+void typeVolume({required String user, required String text}) =>
+    RustLib.instance.api.crateApiTypeVolume(user: user, text: text);
+
+/// The roles a host gives people, in list order.
+List<RoleChoice> assignableRoles() =>
+    RustLib.instance.api.crateApiAssignableRoles();
+
 /// Mute someone's mic (or everyone's, `user` none) in the selected project.
 Future<void> muteMic({String? user, required bool muted}) =>
     RustLib.instance.api.crateApiMuteMic(user: user, muted: muted);
@@ -554,6 +562,25 @@ class QuestionRow {
           runtimeType == other.runtimeType &&
           index == other.index &&
           line == other.line;
+}
+
+/// A role a host can give someone: its id (for `set_role`) and its name (as `PersonRow::role` shows it).
+class RoleChoice {
+  final String id;
+  final String name;
+
+  const RoleChoice({required this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RoleChoice &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
 }
 
 /// Everything the app draws, read in one call.

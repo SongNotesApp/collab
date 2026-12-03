@@ -52,6 +52,8 @@ pub enum Focus {
     AddContact,
     /// A direct message.
     Dm,
+    /// The volume you hear someone at, in percent (`Ui::volume_for` says who).
+    Volume,
 }
 
 /// The parts of a project.
@@ -104,6 +106,8 @@ pub enum Action {
     AddContact(String),
     /// Send this to the open conversation.
     Dm(String),
+    /// Set the volume you hear this user at from a typed percentage.
+    Volume(String, String),
     /// Paste the clipboard into the focused field.
     Paste,
     /// Copy the link on show.
@@ -141,6 +145,10 @@ pub struct Ui {
     pub add_contact: Field,
     /// The direct message being written.
     pub dm: Field,
+    /// The volume being typed, in percent.
+    pub volume: Field,
+    /// Whose volume is being typed.
+    pub volume_for: Option<String>,
 }
 
 /// The modifier keys that matter here.
@@ -161,7 +169,15 @@ impl Ui {
             Focus::Chat => Some(&mut self.chat),
             Focus::AddContact => Some(&mut self.add_contact),
             Focus::Dm => Some(&mut self.dm),
+            Focus::Volume => Some(&mut self.volume),
         }
+    }
+
+    /// Opens the volume field for `user`, holding `percent`.
+    pub fn type_volume(&mut self, user: &str, percent: &str) {
+        self.volume.set(percent);
+        self.volume_for = Some(user.to_string());
+        self.focus = Focus::Volume;
     }
 
     /// A key went down. `key` is GPUI's key name, `typed` the character it types, if any.
@@ -214,6 +230,9 @@ impl Ui {
                     let t = f.take();
                     if focus != Focus::Chat && focus != Focus::Dm {
                         self.focus = Focus::None;
+                    }
+                    if focus == Focus::Volume {
+                        return self.volume_for.take().filter(|_| !t.is_empty()).map(|u| Action::Volume(u, t));
                     }
                     if !t.is_empty() {
                         return Some(match focus {
@@ -318,6 +337,22 @@ mod tests {
         ui.key("escape", None, NO);
         ui.key("t", None, CTRL);
         assert_eq!(ui.focus, Focus::Chat);
+    }
+
+    #[test]
+    fn a_volume_is_typed_for_one_person_and_enter_leaves_the_field() {
+        let mut ui = Ui::default();
+        ui.type_volume("bob", "100");
+        assert_eq!(ui.focus, Focus::Volume);
+        for k in ["backspace", "backspace", "backspace"] {
+            ui.key(k, None, NO);
+        }
+        typed(&mut ui, "80");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::Volume("bob".into(), "80".into())));
+        assert_eq!((ui.focus, ui.volume_for.as_deref()), (Focus::None, None));
+        ui.type_volume("bob", "80");
+        ui.key("escape", None, NO);
+        assert_eq!(ui.focus, Focus::None, "escape leaves it unchanged");
     }
 
     #[test]

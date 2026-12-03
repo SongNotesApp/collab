@@ -10,6 +10,36 @@ pub fn short_id(u: &UserId) -> String {
     if s.chars().count() <= 12 { s.to_string() } else { format!("{}…{}", &s[..6], &s[s.len() - 4..]) }
 }
 
+/// The roles a host gives people, in the order a list shows them.
+pub const ASSIGNABLE_ROLES: [&str; 4] =
+    [weirdnet_songnotes::EDITOR, weirdnet_songnotes::ENGINEER, weirdnet_songnotes::VIEWER, weirdnet_songnotes::LISTENER];
+
+/// The roles a host gives people, as (id, name) in list order.
+pub fn assignable_roles() -> Vec<(&'static str, String)> {
+    ASSIGNABLE_ROLES.iter().map(|r| (*r, role_name(&RoleId::new(*r)))).collect()
+}
+
+/// The loudest volume you can set for someone, as a gain (200%).
+pub const MAX_VOLUME: f32 = 2.0;
+
+/// A volume as a percentage: "80%".
+pub fn volume_percent(gain: f32) -> String {
+    format!("{}%", (gain * 100.0).round() as i32)
+}
+
+/// A typed volume in percent ("80", "80%", "62.5"): the gain, held to 0 to 200%, and whether it was held. Text that is not a
+/// number is refused with what to type.
+pub fn typed_volume(text: &str) -> Result<(f32, bool), String> {
+    let t = text.trim().trim_end_matches('%').trim();
+    let pct: f32 = t
+        .parse()
+        .ok()
+        .filter(|v: &f32| v.is_finite())
+        .ok_or_else(|| format!("'{}' is not a volume; type a percentage from 0 to 200", text.trim()))?;
+    let gain = (pct / 100.0).clamp(0.0, MAX_VOLUME);
+    Ok((gain, gain * 100.0 != pct))
+}
+
 /// A role's name with a capital letter.
 pub fn role_name(r: &RoleId) -> String {
     let mut c = r.as_str().chars();
@@ -138,6 +168,13 @@ mod tests {
         assert_eq!(chunks("abcdefg", 3), ["abc", "def", "g"]);
         assert!(chunks("", 3).is_empty());
         assert_eq!(role_name(&RoleId::new("viewer")), "Viewer");
+        assert_eq!(typed_volume("80"), Ok((0.8, false)));
+        assert_eq!(typed_volume(" 62.5 % "), Ok((0.625, false)));
+        assert_eq!(typed_volume("500"), Ok((MAX_VOLUME, true)), "held to 200%");
+        assert_eq!(typed_volume("-5"), Ok((0.0, true)));
+        assert!(typed_volume("loud").unwrap_err().contains("a percentage from 0 to 200"));
+        assert_eq!((volume_percent(0.625), volume_percent(2.0)), ("63%".to_string(), "200%".to_string()));
+        assert_eq!(ASSIGNABLE_ROLES.map(|r| role_name(&RoleId::new(r))), ["Editor", "Engineer", "Viewer", "Listener"]);
         let u = UserId::of_keypair(&weirdnet_songnotes::Keypair::generate_ed25519());
         let s = short_id(&u);
         assert!(s.starts_with("12D3Ko") && s.contains('…') && s.chars().count() == 11, "{s}");

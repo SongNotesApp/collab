@@ -1,9 +1,13 @@
 //! The talkback controls (C6): your mic first (it starts muted), push to talk, a mute for all you
 //! hear, and for each person a talking light, a volume and a mute for you; with `mic.manage` (the
 //! host) a mic mute per person and for everyone.
-use super::{BUTTON, BUTTON_ON, Collab, DIM, NO, OK, OK_TEXT, TEXT, eid};
+use super::{BUTTON, BUTTON_ON, Collab, DIM, LINE, NO, OK, OK_TEXT, TEXT, eid};
 use collab_core::net::now_ms;
-use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Stateful, Styled, div, prelude::*, px, rgb};
+use collab_core::text::{MAX_VOLUME, volume_percent};
+use collab_desktop::ui::Focus;
+use gpui::{
+    Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Stateful, Styled, div, prelude::*, px, rgb,
+};
 use weirdnet_audio_engine::talkback::ACTIVE_LEVEL;
 use weirdnet_collab::Decision;
 use weirdnet_songnotes::{ProjectId, ProjectView, UserId, perm};
@@ -227,7 +231,7 @@ impl Collab {
                 t.set_gain(&u, g);
             }));
         }
-        row = row.child(div().w(px(40.0)).text_sm().text_color(rgb(DIM)).child(format!("{}%", (gain * 100.0).round() as i32)));
+        row = row.child(self.volume_slider(user, gain, cx)).child(self.volume_field(user, gain, cx));
         if Self::can_manage(hosted, v) && user != &v.host {
             let muted = st.is_some_and(|s| s.muted.contains(user));
             let (pid, u) = (id.clone(), user.clone());
@@ -242,7 +246,71 @@ impl Collab {
         row
     }
 
-    fn set_gain(&mut self, user: &UserId, gain: f32) {
+    /// The volume as a typed percentage: click it, type, Enter applies (held to 0 to 200%), Escape leaves it.
+    fn volume_field(&self, user: &UserId, gain: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let open = self.ui.focus == Focus::Volume && self.ui.volume_for.as_deref() == Some(user.as_str());
+        let text = if open { format!("{}▏%", self.ui.volume.text()) } else { volume_percent(gain) };
+        let u = user.clone();
+        div()
+            .id(eid(format!("volume-{user}")))
+            .w(px(56.0))
+            .px_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(if open { BUTTON_ON } else { LINE }))
+            .text_sm()
+            .text_color(rgb(if open { TEXT } else { DIM }))
+            .cursor(CursorStyle::IBeam)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.focus, cx);
+                    let pct = format!("{}", (this.gain(&u) * 100.0).round() as i32);
+                    this.ui.type_volume(u.as_str(), &pct);
+                    cx.notify();
+                }),
+            )
+            .child(text)
+    }
+
+    /// The volume as a slider: 0 to 200% in steps of 25, click or drag.
+    fn volume_slider(&self, user: &UserId, gain: f32, cx: &mut Context<Self>) -> Div {
+        const STOPS: usize = 9;
+        let at = ((gain / MAX_VOLUME) * (STOPS - 1) as f32).round() as usize;
+        let mut track = div().flex().flex_row().items_center().w(px(STOPS as f32 * 8.0)).h(px(16.0));
+        for k in 0..STOPS {
+            let g = MAX_VOLUME * k as f32 / (STOPS - 1) as f32;
+            let (a, b) = (user.clone(), user.clone());
+            track = track.child(
+                div()
+                    .id(eid(format!("vol-{user}-{k}")))
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .cursor(CursorStyle::PointingHand)
+                    .child(div().w_full().h(px(if k == at { 14.0 } else { 6.0 })).bg(rgb(if k <= at { BUTTON_ON } else { BUTTON })))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.set_gain(&a, g);
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                        if ev.pressed_button == Some(MouseButton::Left) {
+                            this.set_gain(&b, g);
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        track
+    }
+
+    pub(super) fn set_gain(&mut self, user: &UserId, gain: f32) {
         if let Some(t) = &self.talk {
             t.link().set_volume(user, gain);
         }

@@ -548,6 +548,25 @@ pub fn set_volume(user: String, gain: f32) -> Result<(), String> {
     Ok(())
 }
 
+/// Set the volume you hear `user` at from a typed percentage ("80", "80%"); held to 0 to 200%, and the message says what it became.
+#[frb(sync)]
+pub fn type_volume(user: String, text: String) -> Result<(), String> {
+    host::driver()?.type_volume(&user, &text);
+    Ok(())
+}
+
+/// A role a host can give someone: its id (for `set_role`) and its name (as `PersonRow::role` shows it).
+pub struct RoleChoice {
+    pub id: String,
+    pub name: String,
+}
+
+/// The roles a host gives people, in list order.
+#[frb(sync)]
+pub fn assignable_roles() -> Vec<RoleChoice> {
+    collab_core::text::assignable_roles().into_iter().map(|(id, name)| RoleChoice { id: id.to_string(), name }).collect()
+}
+
 /// Mute someone's mic (or everyone's, `user` none) in the selected project.
 pub fn mute_mic(user: Option<String>, muted: bool) -> Result<(), String> {
     let d = host::driver()?;

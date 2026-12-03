@@ -2,6 +2,17 @@
 
 Running notes, newest first.
 
+## 2026-12-03: B every shown value editable
+
+- What changed:
+  - collab-core: `text::{ASSIGNABLE_ROLES, assignable_roles, MAX_VOLUME, volume_percent, typed_volume}` and `Driver::type_volume` ("{name} at 80%", or "limited to 200% (allowed 0 to 200%)").
+  - collab-bridge: `type_volume`, `RoleChoice`, `assignable_roles()`; frb regenerated.
+  - Phone (`app/lib/ui/project.dart`): a `VolumeField` beside each volume slider; a role dropdown replaces the Make Viewer/Editor buttons.
+  - Desktop: `Focus::Volume` / `Action::Volume` in `ui.rs`; the percentage on People is a typed field, with a 9-stop slider (0 to 200%) beside − and +; the "→ role" buttons became one `Role: X ▾` list (`role_menu`, closed by a click elsewhere).
+  - `scripts/virtual/drive-join.sh` opens the role list, then picks Editor (and Remove moved to its new place). `drive-talk.sh` types 50 (50%), then 300 (held to 200%, the status says so), clicks the slider back to 100%, and its host-mute click follows the new layout.
+- Audit: the rest is read-only by design (presence, link state, activity, record of consent answers, the talkback level meter). Project titles have no rename API.
+- Checks: fmt, clippy, the workspace tests, `flutter analyze`, `flutter test` (a typed volume, a role from the list), and the join and talk drives on a virtual display (all pass).
+
 ## 2026-12-03: CA the session transport and who may listen
 
 - What changed:

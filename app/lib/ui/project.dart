@@ -61,13 +61,23 @@ class ProjectTab extends StatelessWidget {
                 onPressed: () => home.act(() => be.setVolume(r.user, t.volume == 0 ? 1 : 0)),
               ),
               Expanded(child: Slider(value: t.volume.clamp(0, 2), min: 0, max: 2, divisions: 8, onChanged: (v) => home.act(() => be.setVolume(r.user, v)))),
-              Text('${(t.volume * 100).round()}%'),
+              SizedBox(width: 72, child: VolumeField(key: Key('volume-${r.user}'), gain: t.volume, onSubmitted: (s) => home.act(() => be.typeVolume(r.user, s)))),
               if (p.talk.canManage && !r.host)
                 TextButton(onPressed: () => home.later(() => be.muteMic(r.user, !t.micMuted)), child: Text(t.micMuted ? 'Unmute mic' : 'Mute mic')),
             ]),
           if (p.hosted && !r.me)
             Row(children: [
-              TextButton(onPressed: () => home.act(() => be.setRole(r.user, r.role == 'Editor' ? 'viewer' : 'editor')), child: Text(r.role == 'Editor' ? 'Make Viewer' : 'Make Editor')),
+              const Text('Role ', style: TextStyle(color: dim)),
+              DropdownButton<String>(
+                key: Key('role-${r.user}'),
+                value: be.assignableRoles().where((c) => c.name == r.role).firstOrNull?.id,
+                hint: Text(r.role),
+                items: [for (final c in be.assignableRoles()) DropdownMenuItem(value: c.id, child: Text(c.name))],
+                onChanged: (id) {
+                  if (id != null) home.act(() => be.setRole(r.user, id));
+                },
+              ),
+              const SizedBox(width: 8),
               TextButton(onPressed: () => home.act(() => be.kick(r.user)), child: const Text('Remove')),
             ]),
         ]),
@@ -142,4 +152,48 @@ class ProjectTab extends StatelessWidget {
       ],
     ]);
   }
+}
+
+/// A volume as a typed percentage beside the slider: Enter sends the text to the driver, which holds it to 0 to 200% and says
+/// what it became. It follows the slider while it is not being typed in.
+class VolumeField extends StatefulWidget {
+  const VolumeField({super.key, required this.gain, required this.onSubmitted});
+  final double gain;
+  final void Function(String) onSubmitted;
+
+  @override
+  State<VolumeField> createState() => _VolumeFieldState();
+}
+
+class _VolumeFieldState extends State<VolumeField> {
+  late final TextEditingController text = TextEditingController(text: _pct(widget.gain));
+  final FocusNode focus = FocusNode();
+
+  static String _pct(double g) => '${(g * 100).round()}';
+
+  @override
+  void didUpdateWidget(VolumeField old) {
+    super.didUpdateWidget(old);
+    if (!focus.hasFocus && text.text != _pct(widget.gain)) text.text = _pct(widget.gain);
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: text,
+        focusNode: focus,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.done,
+        decoration: const InputDecoration(isDense: true, suffixText: '%'),
+        onSubmitted: (s) {
+          widget.onSubmitted(s);
+          focus.unfocus();
+        },
+      );
 }

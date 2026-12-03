@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:collab_app/app.dart';
@@ -178,6 +177,15 @@ class FakeBackend implements CollabBackend {
   @override
   void setVolume(String user, double gain) => calls.add('volume $user $gain');
   @override
+  void typeVolume(String user, String text) => calls.add('type volume $user $text');
+  @override
+  List<RoleChoice> assignableRoles() => const [
+        RoleChoice(id: 'editor', name: 'Editor'),
+        RoleChoice(id: 'engineer', name: 'Engineer'),
+        RoleChoice(id: 'viewer', name: 'Viewer'),
+        RoleChoice(id: 'listener', name: 'Listener'),
+      ];
+  @override
   Future<void> muteMic(String? user, bool m) async => calls.add('mute mic $user $m');
 }
 
@@ -343,6 +351,28 @@ void main() {
     await t.tap(find.byTooltip('Mute for me'));
     await t.pump();
     expect(be.calls, contains('volume bob 0.0'));
+  });
+
+  testWidgets('a volume is typed beside the slider', (t) async {
+    final (be, _) = await pump(t);
+    await t.scrollUntilVisible(find.byKey(const Key('volume-bob')), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.descendant(of: find.byKey(const Key('volume-bob')), matching: find.text('100')), findsOneWidget);
+    await t.enterText(find.byKey(const Key('volume-bob')), '80');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(be.calls, contains('type volume bob 80'));
+    expect(find.byType(Slider), findsWidgets, reason: 'the slider stays');
+  });
+
+  testWidgets('a host picks a role from the list', (t) async {
+    final (be, _) = await pump(t);
+    await t.scrollUntilVisible(find.byKey(const Key('role-bob')), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.descendant(of: find.byKey(const Key('role-bob')), matching: find.text('Editor')), findsOneWidget);
+    await t.tap(find.byKey(const Key('role-bob')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Listener').last);
+    await t.pumpAndSettle();
+    expect(be.calls, contains('role bob listener'));
   });
 
   testWidgets('serviceText says nothing without a project', (t) async {

@@ -108,6 +108,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<QuestionRow> dco_decode_list_question_row(dynamic raw);
 
   @protected
+  List<RoleChoice> dco_decode_list_role_choice(dynamic raw);
+
+  @protected
   List<TalkPerson> dco_decode_list_talk_person(dynamic raw);
 
   @protected
@@ -147,6 +150,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QuestionRow dco_decode_question_row(dynamic raw);
+
+  @protected
+  RoleChoice dco_decode_role_choice(dynamic raw);
 
   @protected
   Screen dco_decode_screen(dynamic raw);
@@ -265,6 +271,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<QuestionRow> sse_decode_list_question_row(SseDeserializer deserializer);
 
   @protected
+  List<RoleChoice> sse_decode_list_role_choice(SseDeserializer deserializer);
+
+  @protected
   List<TalkPerson> sse_decode_list_talk_person(SseDeserializer deserializer);
 
   @protected
@@ -308,6 +317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QuestionRow sse_decode_question_row(SseDeserializer deserializer);
+
+  @protected
+  RoleChoice sse_decode_role_choice(SseDeserializer deserializer);
 
   @protected
   Screen sse_decode_screen(SseDeserializer deserializer);
@@ -451,6 +463,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_role_choice(
+    List<RoleChoice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_talk_person(
     List<TalkPerson> self,
     SseSerializer serializer,
@@ -506,6 +524,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_question_row(QuestionRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_role_choice(RoleChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_screen(Screen self, SseSerializer serializer);
