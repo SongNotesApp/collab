@@ -9,7 +9,9 @@
 //! presence directory to publish to and list who is online from; `COLLAB_LOG` prints what
 //! happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts); `SONGNOTES_REGISTRY` is the folder this
 //! app lists itself in for stage apps on this machine (default
-//! `$XDG_RUNTIME_DIR/songnotes/instances`).
+//! `$XDG_RUNTIME_DIR/songnotes/instances`). Talkback: `COLLAB_AUDIO` is `pipewire`, `none` or unset (the
+//! default device) for what you hear; `COLLAB_MIC` is `off`, `tone` (a test voice), `file:PATH`
+//! (a WAV in a loop) or unset (the default capture device, on the `COLLAB_AUDIO` host).
 
 mod app;
 
@@ -90,8 +92,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(0);
         });
     }
+    let talk = {
+        let _guard = rt.enter();
+        talk_devices().and_then(|(mic, out)| collab_core::talk::Talkback::start(&net, shared.clone(), mic, out))
+    };
+    let talk = match talk {
+        Ok(t) => {
+            if log {
+                println!("talkback: mic {}, output {}", t.mic_device().unwrap_or("none".into()), t.out_device().unwrap_or("none".into()));
+            }
+            Some(t)
+        }
+        Err(e) => {
+            eprintln!("collab: no talkback: {e}");
+            None
+        }
+    };
     let tiling = tiling_detected(|k| std::env::var(k).ok());
-    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, contacts_path, name, directory, log, tiling, link, registry };
+    let parts = app::Parts { shared, net, rt: rt.handle().clone(), library_path, contacts_path, name, directory, log, tiling, link, registry, talk };
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
         let options = WindowOptions {
@@ -115,4 +133,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     drop(rt);
     Ok(())
+}
+
+type TalkDevices = (Option<Box<dyn weirdnet_audio_engine::AudioSource>>, Option<Box<dyn weirdnet_audio_engine::AudioSink>>);
+
+/// The talkback devices from `COLLAB_AUDIO` and `COLLAB_MIC`. A mic that cannot open leaves you
+/// listening only.
+fn talk_devices() -> Result<TalkDevices, String> {
+    use weirdnet_audio_engine::{CpalSink, CpalSource};
+    let host = std::env::var("COLLAB_AUDIO").unwrap_or_default();
+    let out: Option<Box<dyn weirdnet_audio_engine::AudioSink>> = match host.as_str() {
+        "none" => None,
+        "pipewire" => Some(Box::new(CpalSink::pipewire().map_err(|e| e.to_string())?)),
+        _ => Some(Box::new(CpalSink::new())),
+    };
+    let mic: Option<Box<dyn weirdnet_audio_engine::AudioSource>> = match std::env::var("COLLAB_MIC").unwrap_or_default().as_str() {
+        "off" => None,
+        "tone" => Some(Box::new(collab_core::talk::LoopSource::tone())),
+        f if f.starts_with("file:") => Some(Box::new(collab_core::talk::LoopSource::wav(std::path::Path::new(&f[5..]))?)),
+        _ if host == "none" => None,
+        _ if host == "pipewire" => match CpalSource::pipewire() {
+            Ok(s) => Some(Box::new(s)),
+            Err(e) => {
+                eprintln!("collab: no mic: {e}");
+                None
+            }
+        },
+        _ => Some(Box::new(CpalSource::new())),
+    };
+    Ok((mic, out))
 }

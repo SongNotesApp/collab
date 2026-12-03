@@ -39,6 +39,7 @@ const LINE: u32 = 0x333843;
 const SELECTED: u32 = 0x2a3550;
 
 mod social;
+mod talk;
 
 /// The reactions the chat offers.
 const REACTIONS: [&str; 4] = ["👍", "❤", "😂", "🎵"];
@@ -56,6 +57,7 @@ pub struct Parts {
     pub tiling: bool,
     pub link: Option<String>,
     pub registry: Option<weirdnet_songnotes::local::Registry>,
+    pub talk: Option<collab_core::talk::Talkback>,
 }
 
 pub struct Collab {
@@ -90,6 +92,9 @@ pub struct Collab {
     registered: Option<weirdnet_songnotes::local::Registered>,
     stage_status: std::collections::BTreeMap<(String, String), String>,
     raise: bool,
+    talk: Option<collab_core::talk::Talkback>,
+    talk_deaf: bool,
+    talk_sig: String,
 }
 
 /// What a chip does when clicked.
@@ -135,6 +140,9 @@ impl Collab {
             registered: None,
             stage_status: Default::default(),
             raise: false,
+            talk: p.talk,
+            talk_deaf: false,
+            talk_sig: String::new(),
         };
         c.saved_contacts = Some(c.shared.contacts().snapshot());
         c.announce_messages(false);
@@ -226,6 +234,10 @@ impl Collab {
                             this.register_local();
                         }
                         this.local_events(cx);
+                        if n.is_multiple_of(4) {
+                            this.talk_tick(cx);
+                        }
+                        this.talk_redraw(cx);
                     })
                     .is_ok();
                 if !alive {
@@ -795,6 +807,7 @@ impl Collab {
         let Some(v) = view else {
             return main.child(div().text_sm().text_color(rgb(DIM)).child("Asking the host who is here…"));
         };
+        main = self.talk_panel(main, id, hosted, v, cx);
         main = main.child(Self::heading(format!("People ({})", v.people.len())));
         for ((_, app), line) in self.stage_status.range((id.to_string(), String::new())..).take_while(|((p, _), _)| *p == id.as_str()) {
             main = main.child(div().text_sm().text_color(rgb(OK_TEXT)).child(format!("Your {app}: {line}")));
@@ -818,6 +831,7 @@ impl Collab {
                 .child(div().w(px(110.0)).text_sm().text_color(rgb(TEXT)).child(self.name(&p.user)))
                 .child(div().w(px(80.0)).text_sm().text_color(rgb(TEXT)).child(role_name(&p.role)))
                 .child(div().w(px(180.0)).text_sm().text_color(rgb(if p.apps.is_empty() { DIM } else { OK_TEXT })).child(apps));
+            row = self.talk_person(row, id, hosted, v, &p.user, cx);
             if hosted && p.user != v.host {
                 for r in [EDITOR, ENGINEER, VIEWER, LISTENER] {
                     if p.role.as_str() == r {

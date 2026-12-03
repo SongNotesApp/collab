@@ -78,6 +78,75 @@ impl Resampler {
     }
 }
 
+/// A capture "device" that plays a sound in a loop in real time, 10 ms at a time: a WAV file, or a
+/// test voice (a 300 Hz tone, 0.8 s on and 0.4 s off). For tests and headless runs
+/// (`COLLAB_MIC=tone` or `COLLAB_MIC=file:PATH`), so what is sent is known.
+pub struct LoopSource {
+    samples: Vec<f32>,
+    rate: u32,
+}
+
+impl LoopSource {
+    /// The test voice at 48 kHz.
+    pub fn tone() -> Self {
+        let samples = (0..(SAMPLE_RATE as usize * 6 / 5))
+            .map(|i| if i < SAMPLE_RATE as usize * 4 / 5 { 0.3 * (i as f32 * 300.0 / SAMPLE_RATE as f32 * std::f32::consts::TAU).sin() } else { 0.0 })
+            .collect();
+        LoopSource { samples, rate: SAMPLE_RATE }
+    }
+
+    /// A WAV file (mixed to mono).
+    pub fn wav(path: &std::path::Path) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let pcm = weirdnet_media::pcm::decode_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let ch = usize::from(pcm.channels.max(1));
+        let samples: Vec<f32> = pcm.samples.chunks(ch).map(|f| f.iter().map(|s| *s as f32 / 32768.0).sum::<f32>() / ch as f32).collect();
+        if samples.is_empty() {
+            return Err(format!("{}: no audio", path.display()));
+        }
+        Ok(LoopSource { samples, rate: pcm.sample_rate })
+    }
+}
+
+impl AudioSource for LoopSource {
+    fn default_config(&self) -> Result<SinkConfig, weirdnet_audio_engine::SinkError> {
+        Ok(SinkConfig::new(self.rate, 1))
+    }
+
+    fn start(&mut self, config: SinkConfig, mut capture: weirdnet_audio_engine::CaptureFn) -> Result<SinkHandle, weirdnet_audio_engine::SinkError> {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (samples, flag) = (self.samples.clone(), stop.clone());
+        let block = (config.sample_rate / 100) as usize;
+        std::thread::Builder::new()
+            .name("collab-loop-mic".into())
+            .spawn(move || {
+                let (mut at, mut buf) = (0usize, vec![0f32; block]);
+                let start = std::time::Instant::now();
+                let mut n = 0u64;
+                while !flag.load(Ordering::Relaxed) {
+                    for s in buf.iter_mut() {
+                        *s = samples[at];
+                        at = (at + 1) % samples.len();
+                    }
+                    capture(&buf);
+                    n += 1;
+                    let due = start + std::time::Duration::from_millis(n * 10);
+                    if let Some(d) = due.checked_duration_since(std::time::Instant::now()) {
+                        std::thread::sleep(d);
+                    }
+                }
+            })
+            .map_err(|e| weirdnet_audio_engine::SinkError::Backend(e.to_string()))?;
+        struct Stop(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        Ok(SinkHandle::new(config, "loop", weirdnet_audio_engine::SinkStats::default(), Box::new(Stop(stop))))
+    }
+}
+
 /// What the talkback panel shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TalkView {
@@ -126,6 +195,7 @@ pub struct TalkLink {
     out_rate: u32,
     hub: Arc<Hub>,
     inner: Mutex<Inner>,
+    prefs: Mutex<HashMap<UserId, f32>>,
     sent: AtomicU64,
     _server: Mutex<Option<StreamServer>>,
     _sender: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -136,6 +206,7 @@ pub struct Talkback {
     link: Arc<TalkLink>,
     mic: Option<SinkHandle>,
     out: Option<SinkHandle>,
+    mic_error: Option<String>,
 }
 
 impl Drop for Talkback {
@@ -167,9 +238,16 @@ impl Talkback {
         };
         let switch = MicSwitch::new();
         let voice = Arc::new(ArrayQueue::<f32>::new(SAMPLE_RATE as usize));
+        let mut mic_error = None;
         let (mic_handle, mic_rate) = match mic {
-            Some(mut src) => {
-                let cfg = src.default_config().map_err(|e| e.to_string())?;
+            Some(mut src) => 'mic: {
+                let cfg = match src.default_config() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        mic_error = Some(e.to_string());
+                        break 'mic (None, SAMPLE_RATE);
+                    }
+                };
                 let ch = usize::from(cfg.channels.max(1));
                 let (sw, q) = (switch.clone(), voice.clone());
                 let mut gate = MicGate::new(GATE_DB, u64::from(cfg.sample_rate) / 4);
@@ -189,7 +267,13 @@ impl Talkback {
                         }
                     }
                 });
-                (Some(src.start(cfg, capture).map_err(|e| e.to_string())?), cfg.sample_rate)
+                match src.start(cfg, capture) {
+                    Ok(h) => (Some(h), cfg.sample_rate),
+                    Err(e) => {
+                        mic_error = Some(e.to_string());
+                        (None, SAMPLE_RATE)
+                    }
+                }
             }
             None => (None, SAMPLE_RATE),
         };
@@ -206,6 +290,7 @@ impl Talkback {
             hub: hub.clone(),
             inner: Mutex::default(),
             sent: AtomicU64::new(0),
+            prefs: Mutex::default(),
             _server: Mutex::new(None),
             _sender: Mutex::new(None),
         });
@@ -221,7 +306,7 @@ impl Talkback {
         *lock(&link._sender) = Some(sender);
         let probe = Arc::downgrade(&link);
         shared.set_talk_probe(Some(Arc::new(move |p: &ProjectId| probe.upgrade().is_some_and(|l| l.talking(p)))));
-        Ok(Talkback { link, mic: mic_handle, out: out_handle })
+        Ok(Talkback { link, mic: mic_handle, out: out_handle, mic_error })
     }
 
     /// The shared part, for the runtime and the window.
@@ -232,6 +317,11 @@ impl Talkback {
     /// The capture device's description, if a mic runs.
     pub fn mic_device(&self) -> Option<String> {
         self.mic.as_ref().map(|h| h.description().to_string())
+    }
+
+    /// Why the mic did not open (you listen only).
+    pub fn mic_error(&self) -> Option<&str> {
+        self.mic_error.as_deref()
     }
 
     /// The output device's description, if one plays.
@@ -387,7 +477,26 @@ impl TalkLink {
     }
 
     fn bus_input(&self, user: &UserId) -> Option<weirdnet_audio_engine::talkback::SpeakerInput> {
-        self.bus.add(user.as_str())
+        let input = self.bus.add(user.as_str());
+        if let Some(g) = lock(&self.prefs).get(user).copied() {
+            self.bus.set_gain(user.as_str(), g);
+            self.bus.set_muted(user.as_str(), g == 0.0);
+        }
+        input
+    }
+
+    /// How loud you hear `user` (0 is muted for you, 1 as sent, up to 2); kept when their voice
+    /// comes and goes.
+    pub fn set_volume(&self, user: &UserId, gain: f32) {
+        let g = gain.clamp(0.0, 2.0);
+        lock(&self.prefs).insert(user.clone(), g);
+        self.bus.set_gain(user.as_str(), g);
+        self.bus.set_muted(user.as_str(), g == 0.0);
+    }
+
+    /// The volume you set for `user` (1 if none).
+    pub fn volume(&self, user: &UserId) -> f32 {
+        lock(&self.prefs).get(user).copied().unwrap_or(1.0)
     }
 
     async fn ask_host(&self, project: &ProjectId, peer: &str, addrs: &[String], stream: &str, live: bool) -> Result<(TalkState, bool), String> {

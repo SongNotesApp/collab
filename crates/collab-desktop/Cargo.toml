@@ -26,3 +26,4 @@ weirdnet-net.workspace = true
 tokio.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+weirdnet-audio-engine = { workspace = true, features = ["cpal", "pipewire"] }
