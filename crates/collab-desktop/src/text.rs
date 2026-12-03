@@ -48,6 +48,12 @@ pub fn link_line(s: &InviteState, now_ms: i64) -> String {
     format!("{} · {approval} · {uses} · {state}{to}", role_name(&spec.role))
 }
 
+/// `s` cut into lines of at most `n` characters, for text with no spaces to wrap at.
+pub fn chunks(s: &str, n: usize) -> Vec<String> {
+    let c: Vec<char> = s.chars().collect();
+    c.chunks(n.max(1)).map(|p| p.iter().collect()).collect()
+}
+
 /// Whether a link can still be used.
 pub fn link_live(s: &InviteState, now_ms: i64) -> bool {
     s.revoked_ms.is_none() && s.invite.spec.expires_ms > now_ms && s.invite.spec.max_uses.is_none_or(|m| s.uses < m)
@@ -64,6 +70,8 @@ mod tests {
         assert_eq!(expires(5 * 60_000, 0), "in 5 min");
         assert_eq!(expires(3 * 3_600_000 + 1, 0), "in 3 h");
         assert_eq!(expires(3 * 86_400_000, 0), "in 3 d");
+        assert_eq!(chunks("abcdefg", 3), ["abc", "def", "g"]);
+        assert!(chunks("", 3).is_empty());
         assert_eq!(role_name(&RoleId::new("viewer")), "Viewer");
         let u = UserId::of_keypair(&weirdnet_songnotes::Keypair::generate_ed25519());
         let s = short_id(&u);

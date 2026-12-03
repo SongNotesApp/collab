@@ -4,7 +4,7 @@
 
 use collab_core::net::now_ms;
 use collab_core::{JoinError, Net, Opened, Qr, Shared, Standing};
-use collab_desktop::text::{link_line, link_live, role_name, short_id};
+use collab_desktop::text::{chunks, link_line, link_live, role_name, short_id};
 use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Ui, VIEWER_LINK};
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
@@ -279,7 +279,10 @@ impl Collab {
         let text = link.to_string();
         match Qr::new(&text) {
             Ok(q) => {
-                self.say(format!("link: {text}"));
+                if self.log {
+                    println!("collab: link: {text}");
+                }
+                self.message = Some("Link ready: copy it, or let them scan the code".into());
                 self.shown = Some((id, link, q));
             }
             Err(e) => self.say(format!("The link is too long for a QR code: {e}")),
@@ -570,7 +573,7 @@ impl Collab {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(TEXT)).child(link.to_string()))
+                        .children(chunks(&link.to_string(), 44).into_iter().map(|c| div().text_xs().text_color(rgb(TEXT)).child(c)))
                         .child(div().flex().child(self.button("copy", "Copy link (Ctrl+C)", BUTTON, cx, |t, cx| t.act(Action::Copy, cx)))),
                 ),
             );
