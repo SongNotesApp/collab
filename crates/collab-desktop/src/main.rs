@@ -9,8 +9,8 @@
 //! presence directory to publish to and list who is online from; `COLLAB_LOG` prints what
 //! happens; `COLLAB_EXIT_AFTER_MS` quits (for scripts); `SONGNOTES_REGISTRY` is the folder this
 //! app lists itself in for stage apps on this machine (default
-//! `$XDG_RUNTIME_DIR/songnotes/instances`). Talkback: `COLLAB_AUDIO` is `pipewire`, `none` or unset (the
-//! default device) for what you hear; `COLLAB_MIC` is `off`, `tone` (a test voice), `file:PATH`
+//! `$XDG_RUNTIME_DIR/songnotes/instances`). Talkback: `COLLAB_AUDIO` is `pipewire`, `none`, `off` (no talkback) or unset
+//! (the default device) for what you hear; `COLLAB_MIC` is `off`, `tone` (a test voice), `file:PATH`
 //! (a WAV in a loop) or unset (the default capture device, on the `COLLAB_AUDIO` host).
 
 mod app;
@@ -92,7 +92,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(0);
         });
     }
-    let talk = {
+    let talk = if std::env::var("COLLAB_AUDIO").is_ok_and(|v| v == "off") {
+        Err("off (COLLAB_AUDIO=off)".to_string())
+    } else {
         let _guard = rt.enter();
         talk_devices().and_then(|(mic, out)| collab_core::talk::Talkback::start(&net, shared.clone(), mic, out))
     };

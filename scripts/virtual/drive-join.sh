@@ -16,7 +16,7 @@ openbox >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 run() { # run NAME [ARGS...]: starts a collab window with its own home
   local name=$1; shift
-  COLLAB_HOME="$out/$name" COLLAB_LISTEN=/ip4/127.0.0.1/tcp/0 COLLAB_DISCOVERY=off COLLAB_LINK_ADDRS=1 COLLAB_LOG=1 COLLAB_EXIT_AFTER_MS=120000 \
+  COLLAB_HOME="$out/$name" COLLAB_LISTEN=/ip4/127.0.0.1/tcp/0 COLLAB_DISCOVERY=off COLLAB_LINK_ADDRS=1 COLLAB_AUDIO=off COLLAB_LOG=1 COLLAB_EXIT_AFTER_MS=120000 \
     "$bin" "$@" >"$out/$name.log" 2>&1 &
   echo $!
 }
@@ -85,7 +85,7 @@ shot 08-guest-people
 say "== C3: role change, activity, remove =="
 focus "$hw"
 changed=$(date +%s%N)
-xdotool mousemove 722 257 click 1
+xdotool mousemove 722 323 click 1
 check "a click on the role button makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
 check "the role change reaches the guest app within the re-authorisation interval (5 s) plus a second" waitfor "$out/guest.log" "is now Editor" 60
 say "role change seen by the guest after $(( ($(date +%s%N) - changed) / 1000000 )) ms"
@@ -94,7 +94,7 @@ shot 09-host-activity
 focus "$gw"; xdotool key ctrl+3; sleep 0.5
 shot 10-guest-activity
 focus "$hw"; xdotool key ctrl+2; sleep 0.5
-xdotool mousemove 327 294 click 1
+xdotool mousemove 327 360 click 1
 check "a click on Remove removes the guest" waitfor "$out/host.log" "collab: Removed" 30
 check "the guest app hears it was removed" waitfor "$out/guest.log" "You were removed" 70
 sleep 0.5

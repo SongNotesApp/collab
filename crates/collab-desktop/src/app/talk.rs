@@ -90,7 +90,7 @@ impl Collab {
     pub(super) fn talk_panel(&self, mut main: Stateful<Div>, id: &ProjectId, hosted: bool, v: &ProjectView, cx: &mut Context<Self>) -> Stateful<Div> {
         main = main.child(Self::heading("Talkback"));
         let Some(t) = &self.talk else {
-            return main.child(div().text_sm().text_color(rgb(DIM)).child("Talkback is off: no audio device."));
+            return main.child(div().text_sm().text_color(rgb(DIM)).child("Talkback is off (no audio device, or COLLAB_AUDIO=off)."));
         };
         let l = t.link();
         let (sw, view) = (l.switch(), l.view());
@@ -180,7 +180,11 @@ impl Collab {
         }
         main = main.child(row);
         if let Some(e) = t.mic_error() {
-            let line = if e.contains("no audio") { "No mic found; you can listen.".to_string() } else { format!("The mic did not open ({e}); you can listen.") };
+            let line = if e.contains("no audio") {
+                "No mic found; you can listen.".to_string()
+            } else {
+                format!("The mic did not open ({e}); you can listen.")
+            };
             main = main.child(div().text_sm().text_color(rgb(DIM)).child(line));
         }
         main
