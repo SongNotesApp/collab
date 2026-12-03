@@ -15,6 +15,10 @@ workspace = true
 [dependencies]
 weirdnet-collab.workspace = true
 weirdnet-songnotes.workspace = true
+weirdnet-audio-engine.workspace = true
+weirdnet-audio-stream.workspace = true
+weirdnet-media.workspace = true
+crossbeam-queue.workspace = true
 weirdnet-contacts.workspace = true
 weirdnet-presence.workspace = true
 weirdnet-net.workspace = true

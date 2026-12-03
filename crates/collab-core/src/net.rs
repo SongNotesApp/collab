@@ -14,6 +14,7 @@ use weirdnet_songnotes::local::{self, ControlService, Registry};
 pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
 use weirdnet_songnotes::service::{client, mentions_in};
 use weirdnet_songnotes::{Activity, ConsentRequest, JoinLink, ProjectView, UserId};
+use weirdnet_songnotes::{perm, talk};
 
 fn app(code: &str) -> ServiceError {
     ServiceError::App { code: code.into(), message: code.into() }
@@ -60,6 +61,15 @@ pub fn code_for(e: &LibError) -> &'static str {
 pub struct HostService(pub Arc<Shared>, pub Keypair);
 
 impl HostService {
+    /// Whether `who` is a member and `permission` is allowed for them (a local gate, such as the
+    /// mic switch, is theirs to apply).
+    fn allowed(&self, project: &ProjectId, who: &UserId, permission: &str, now: i64) -> bool {
+        self.0.read(|l| {
+            matches!(l.status_of(project, who), Ok(Standing::Member(_)))
+                && l.explain(project, who, permission, now).is_ok_and(|e| e.decision == weirdnet_collab::Decision::Allowed)
+        })
+    }
+
     fn answer(&self, project: &ProjectId, who: &UserId) -> Result<Answer, LibError> {
         self.0.read(|lib| {
             let standing = lib.status_of(project, who)?;
@@ -122,6 +132,32 @@ impl HostService {
                     .map_err(|_| app("refused"))?;
                 Ok(Resp::Cert(Box::new(cert)))
             }
+            Req::Talk { project } => {
+                if !(self.allowed(&project, who, perm::MIC_LISTEN, now) || self.allowed(&project, who, perm::MIC_TALK, now)) {
+                    return Err(app("not-allowed"));
+                }
+                self.0.talk_state(&project, now).map(|s| Resp::Talk(Box::new(s))).map_err(fail)
+            }
+            Req::Mic { project, peer, addrs, stream, live } => {
+                if !self.allowed(&project, who, perm::MIC_TALK, now) {
+                    return Err(app("not-allowed"));
+                }
+                if stream != talk::stream_id(&project, who) || peer.len() > 100 || addrs.len() > 16 || addrs.iter().any(|a| a.len() > 200) {
+                    return Err(app("bad-stream"));
+                }
+                self.0.talk_room(&project, |r| r.announce(who, &peer, &addrs, &stream, live, now));
+                self.0.talk_state(&project, now).map(|s| Resp::Talk(Box::new(s))).map_err(fail)
+            }
+            Req::MuteMic { project, user, muted } => {
+                if !self.allowed(&project, who, perm::MIC_MANAGE, now) {
+                    return Err(app("not-allowed"));
+                }
+                self.0.talk_room(&project, |r| match &user {
+                    Some(u) => r.mute(u, muted),
+                    None => r.mute_all(muted),
+                });
+                self.0.talk_state(&project, now).map(|s| Resp::Talk(Box::new(s))).map_err(fail)
+            }
         }
     }
 }
@@ -158,6 +194,9 @@ impl Service for HostService {
             Req::Unsay { .. } => "collab.unsay",
             Req::Chat { .. } => "collab.chat",
             Req::Cert { .. } => "collab.cert",
+            Req::Talk { .. } => "collab.talk",
+            Req::Mic { .. } => "collab.mic",
+            Req::MuteMic { .. } => "collab.mute-mic",
         })
     }
 

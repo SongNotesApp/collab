@@ -12,6 +12,7 @@ pub mod net;
 pub mod qr;
 pub mod shared;
 pub mod social;
+pub mod talk;
 
 pub use identity::Identity;
 pub use library::{Entry, LibError, Library, Opened, Request, Standing};

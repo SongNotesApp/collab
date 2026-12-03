@@ -1113,14 +1113,18 @@ dependencies = [
 name = "collab-core"
 version = "0.0.1"
 dependencies = [
+ "crossbeam-queue",
  "getrandom 0.3.4",
  "qrcode",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "weirdnet-audio-engine",
+ "weirdnet-audio-stream",
  "weirdnet-collab",
  "weirdnet-contacts",
+ "weirdnet-media",
  "weirdnet-net",
  "weirdnet-presence",
  "weirdnet-service",
@@ -1406,6 +1410,15 @@ name = "crossbeam-epoch"
 version = "0.9.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-queue"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
 dependencies = [
  "crossbeam-utils",
 ]
@@ -7912,6 +7925,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
+name = "weirdnet-audio-engine"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfaf09a5ceca9ba39328b5751430ed8cc6a61037bbe8a340bd34217b31fda86"
+dependencies = [
+ "crossbeam-queue",
+ "weirdnet-media",
+]
+
+[[package]]
+name = "weirdnet-audio-stream"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17d2f33a15c97fa063f2025af1def201f9cc492dd5b7d6e67980134f1067df1e"
+dependencies = [
+ "futures",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "weirdnet-net",
+]
+
+[[package]]
 name = "weirdnet-collab"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7935,6 +7972,12 @@ dependencies = [
  "weirdnet-net",
  "weirdnet-service",
 ]
+
+[[package]]
+name = "weirdnet-dsp"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "629af7cac66323f0d9d7f89abf45954def594c85746f97deae2196bbfcc66880"
 
 [[package]]
 name = "weirdnet-keys"
@@ -7961,6 +8004,18 @@ dependencies = [
  "vsss-rs",
  "x25519-dalek 2.0.1",
  "zeroize",
+]
+
+[[package]]
+name = "weirdnet-media"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f564c7e616233b2e02abf6df3d5be8d9a48606c74f0707a754c5b0e8ac19e205"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "weirdnet-dsp",
 ]
 
 [[package]]
@@ -8022,9 +8077,9 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-songnotes"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72955c85e81f96cbbfba967d1e668f867178591d839a4ce8c52b19daa9e21f9f"
+checksum = "33c6fc39a1c88eed9d30c21d6f74f9ede33971ca4f2f16b9827ced7bc31b1e3f"
 dependencies = [
  "getrandom 0.3.4",
  "serde",

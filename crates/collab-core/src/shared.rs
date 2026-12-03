@@ -9,7 +9,8 @@ use tokio::sync::watch;
 use weirdnet_collab::ChatItem;
 use weirdnet_contacts::Contacts;
 use weirdnet_songnotes::service::{ChatPage, PRESENCE_TTL_MS};
-use weirdnet_songnotes::{Activity, Here, ProjectId, ProjectView, UserId};
+use weirdnet_songnotes::talk::{TalkRoom, TalkState};
+use weirdnet_songnotes::{Activity, Here, ProjectId, ProjectView, Standing, UserId};
 
 type Presence = BTreeMap<ProjectId, BTreeMap<UserId, Vec<Here>>>;
 
@@ -22,7 +23,12 @@ pub struct Shared {
     chats: Mutex<BTreeMap<ProjectId, (u64, Vec<ChatItem>)>>,
     contacts: Arc<Contacts>,
     online: Mutex<Vec<Online>>,
+    rooms: Mutex<BTreeMap<ProjectId, TalkRoom>>,
+    talk_probe: Mutex<Option<TalkProbe>>,
 }
+
+/// Answers "is talkback audible in this project now?" (set by the running talkback).
+pub type TalkProbe = Arc<dyn Fn(&ProjectId) -> bool + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -45,6 +51,8 @@ impl Shared {
             chats: Mutex::default(),
             contacts,
             online: Mutex::default(),
+            rooms: Mutex::default(),
+            talk_probe: Mutex::default(),
         }
     }
 
@@ -185,5 +193,43 @@ impl Shared {
     /// Forget the chat of a project you left.
     pub fn drop_chat(&self, project: &ProjectId) {
         lock(&self.chats).remove(project);
+    }
+
+    /// The talkback room of a project you host as everyone sees it at `now`. People who are no
+    /// longer members (kicked, banned, left) lose their voice and stay muted.
+    pub fn talk_state(&self, project: &ProjectId, now: i64) -> Result<TalkState, crate::LibError> {
+        let (host, gone) = self.read(|l| {
+            l.hosted(project).ok_or(crate::LibError::NotHost)?;
+            let host = l.me();
+            let mut rooms = lock(&self.rooms);
+            let room = rooms.entry(project.clone()).or_default();
+            let st = room.state(project, &host, now);
+            let gone: Vec<UserId> =
+                st.speakers.iter().map(|s| s.user.clone()).filter(|u| !matches!(l.status_of(project, u), Ok(Standing::Member(_)))).collect();
+            Ok::<_, crate::LibError>((host, gone))
+        })?;
+        let mut rooms = lock(&self.rooms);
+        let room = rooms.entry(project.clone()).or_default();
+        for u in &gone {
+            room.kick(u);
+        }
+        Ok(room.state(project, &host, now))
+    }
+
+    /// Change the talkback room of a project you host.
+    pub fn talk_room<T>(&self, project: &ProjectId, f: impl FnOnce(&mut TalkRoom) -> T) -> T {
+        let r = f(lock(&self.rooms).entry(project.clone()).or_default());
+        self.bump();
+        r
+    }
+
+    /// Set (or clear) what answers "is someone talking?".
+    pub fn set_talk_probe(&self, probe: Option<TalkProbe>) {
+        *lock(&self.talk_probe) = probe;
+    }
+
+    /// Whether talkback is audible on this machine in `project` now.
+    pub fn talking(&self, project: &ProjectId) -> bool {
+        lock(&self.talk_probe).as_ref().is_some_and(|p| p(project))
     }
 }

@@ -90,6 +90,7 @@ impl Answerer {
                 self.inbox.push(LocalEvent::Status { app, project, line });
                 Resp::Done
             }
+            Req::Talking { project } => Resp::Talking(self.shared.talking(&ProjectId::new(&project))),
             Req::View { project, app, activity } => {
                 if !good_app(&app) {
                     return Resp::Refused("bad-app".into());
