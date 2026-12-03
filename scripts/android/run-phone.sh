@@ -8,6 +8,11 @@
 #
 #   scripts/android/run-phone.sh            build, boot an emulator if none, run, write $OUT
 #   NO_BUILD=1 scripts/android/run-phone.sh reuse the last APK and peer build
+#   PHONE=1 scripts/android/run-phone.sh    the same on a real phone over USB (an arm64 build;
+#                                           the first USB device unless SERIAL is set)
+#
+# Both sides reach each other over adb: `adb forward` takes the peer to the phone's listener and
+# `adb reverse` takes the phone to the peer's, so no Wi-Fi or firewall is involved.
 #
 # Environment: ANDROID_HOME (default ~/Android/Sdk), AVD (Medium_Phone_API_37.0), SERIAL
 # (emulator-5600), OUT (./phone-run), TALK_SECS (30), KEEP_EMULATOR=1 to leave it running.
@@ -18,7 +23,14 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 : "${ANDROID_HOME:=$HOME/Android/Sdk}"
 : "${AVD:=Medium_Phone_API_37.0}"
-: "${SERIAL:=emulator-5600}"
+if [ -n "${PHONE:-}" ]; then
+  : "${SERIAL:=$("${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" devices | awk 'NR > 1 && $2 == "device" && $1 !~ /^emulator-/ { print $1; exit }')}"
+  [ -n "$SERIAL" ] || { echo "PHONE=1: no phone in adb devices (USB debugging on, allowed?)" >&2; exit 1; }
+  ABI=android-arm64
+else
+  : "${SERIAL:=emulator-5600}"
+  ABI=android-x64
+fi
 : "${OUT:=$ROOT/phone-run}"
 : "${TALK_SECS:=30}"
 ADB=$ANDROID_HOME/platform-tools/adb
@@ -34,7 +46,7 @@ APK=$ROOT/app/build/app/outputs/flutter-apk/app-debug.apk
 if [ -z "${NO_BUILD:-}" ]; then
   say "building the peer and the test APK"
   cargo build -q -p collab-core --example peer
-  (cd app && flutter build apk --debug --target-platform android-x64 \
+  (cd app && flutter build apk --debug --target-platform "$ABI" \
     --dart-define=COLLAB_MIC=echo --dart-define=COLLAB_LISTEN=/ip4/0.0.0.0/tcp/4011 \
     --dart-define=COLLAB_LINK_ADDRS=/ip4/127.0.0.1/tcp/14011 --dart-define=COLLAB_SEMANTICS=true \
     --dart-define=COLLAB_DISCOVERY=false --dart-define=COLLAB_NAME=Phone) > "$OUT/build.log" 2>&1 \
@@ -44,7 +56,7 @@ PEER=$TARGET/debug/examples/peer
 [ -x "$PEER" ] || fail "no peer at $PEER"
 
 EMU_PID=
-if ! "$ADB" devices | grep -q "^$SERIAL\s*device"; then
+if [ -z "${PHONE:-}" ] && ! "$ADB" devices | grep -q "^$SERIAL\s*device"; then
   say "starting the emulator headless ($AVD on $SERIAL)"
   env -i HOME="$HOME" ANDROID_HOME="$ANDROID_HOME" ANDROID_SDK_ROOT="$ANDROID_HOME" \
     PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:/usr/bin:/bin" \
@@ -57,6 +69,8 @@ cleanup() {
   [ -n "${PEER_PID:-}" ] && kill "$PEER_PID" 2>/dev/null || true
   ad logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
   if [ -n "$EMU_PID" ] && [ -z "${KEEP_EMULATOR:-}" ]; then ad emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true; fi
+  ad reverse --remove tcp:$PEER_PORT > /dev/null 2>&1 || true
+  ad forward --remove tcp:14011 > /dev/null 2>&1 || true
   rm -rf "$PEER_DIR"
 }
 trap cleanup EXIT
@@ -71,13 +85,14 @@ ad shell pm clear app.songnotes.collab > /dev/null
 ad shell pm grant app.songnotes.collab android.permission.RECORD_AUDIO
 ad shell pm grant app.songnotes.collab android.permission.POST_NOTIFICATIONS
 ad forward tcp:14011 tcp:4011 > /dev/null
+ad reverse tcp:$PEER_PORT tcp:$PEER_PORT > /dev/null
 ad logcat -c
 ad shell am start -n app.songnotes.collab/.MainActivity > /dev/null
 ui_wait '^Contacts / Tab' 60 > /dev/null || fail "the app did not start"
 
 say "starting the peer"
 mkfifo "$PEER_DIR/in"
-"$PEER" "$PEER_DIR/home" "$PEER_PORT" "/ip4/10.0.2.2/tcp/$PEER_PORT" < "$PEER_DIR/in" > "$OUT/peer.log" 2>&1 &
+"$PEER" "$PEER_DIR/home" "$PEER_PORT" "/ip4/127.0.0.1/tcp/$PEER_PORT" < "$PEER_DIR/in" > "$OUT/peer.log" 2>&1 &
 exec 3> "$PEER_DIR/in"
 PEER_PID=$!
 peer() { echo "$*" >&3; }
