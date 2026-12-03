@@ -80,7 +80,8 @@ impl AudioSource for ClickMic {
                 clock.heard.store(false, Ordering::Relaxed);
             }
             let on = phase < CLICK_MS;
-            let block: Vec<f32> = (0..480).map(|i| if on { 0.5 * ((i as f32) * 1000.0 / RATE as f32 * std::f32::consts::TAU).sin() } else { 0.0 }).collect();
+            let block: Vec<f32> =
+                (0..480).map(|i| if on { 0.5 * ((i as f32) * 1000.0 / RATE as f32 * std::f32::consts::TAU).sin() } else { 0.0 }).collect();
             capture(&block);
         })?;
         Ok(SinkHandle::new(config, "click", SinkStats::default(), Box::new(stop)))
@@ -199,7 +200,10 @@ fn main() -> Result<(), String> {
                     println!("peer: approved {}", p.name);
                 }
             }
-            "answer" => println!("peer: answer {:?}", rt.block_on(d.answer(0, if arg == "no" { collab_core::driver::Answer::No } else { collab_core::driver::Answer::Always }))),
+            "answer" => println!(
+                "peer: answer {:?}",
+                rt.block_on(d.answer(0, if arg == "no" { collab_core::driver::Answer::No } else { collab_core::driver::Answer::Always }))
+            ),
             "say" => println!("peer: say {:?}", rt.block_on(d.say_chat(arg))),
             "unmute" => d.set_mic_muted(false),
             "mute" => d.set_mic_muted(true),
