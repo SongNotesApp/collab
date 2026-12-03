@@ -5,6 +5,7 @@
 //! requests are [weirdnet_songnotes]. This crate keeps the app's own state and saves it.
 #![forbid(unsafe_code)]
 
+pub mod driver;
 pub mod identity;
 pub mod library;
 pub mod local;
