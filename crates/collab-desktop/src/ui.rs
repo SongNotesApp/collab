@@ -1,0 +1,230 @@
+//! The window's own state and its keyboard, kept free of GPUI so it is tested here.
+use weirdnet_collab::Approval;
+use weirdnet_songnotes::{EDITOR, VIEWER};
+
+/// A one-line text field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Field {
+    text: String,
+}
+
+impl Field {
+    /// The text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Type or paste text; line breaks become spaces.
+    pub fn insert(&mut self, s: &str) {
+        self.text.extend(s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control()));
+    }
+
+    /// Delete the last character.
+    pub fn backspace(&mut self) {
+        self.text.pop();
+    }
+
+    /// Take the text, trimmed, leaving the field empty.
+    pub fn take(&mut self) -> String {
+        std::mem::take(&mut self.text).trim().to_string()
+    }
+
+    /// Replace the text.
+    pub fn set(&mut self, s: &str) {
+        self.text.clear();
+        self.insert(s);
+    }
+}
+
+/// Which field has the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Focus {
+    /// None: the shortcuts work.
+    #[default]
+    None,
+    /// The new project's title.
+    NewTitle,
+    /// A link to join.
+    JoinLink,
+}
+
+/// A kind of link the window can make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkKind {
+    /// The role.
+    pub role: &'static str,
+    /// Who lets people in.
+    pub approval: Approval,
+    /// How long it works.
+    pub ttl_ms: i64,
+}
+
+/// The standalone default: a Viewer link for a day; you approve each person.
+pub const VIEWER_LINK: LinkKind = LinkKind { role: VIEWER, approval: Approval::HostApproves, ttl_ms: 86_400_000 };
+/// A Viewer link for an hour that lets people in at once.
+pub const OPEN_VIEWER_LINK: LinkKind = LinkKind { role: VIEWER, approval: Approval::Auto, ttl_ms: 3_600_000 };
+/// An Editor link for a day; you approve each person.
+pub const EDITOR_LINK: LinkKind = LinkKind { role: EDITOR, approval: Approval::HostApproves, ttl_ms: 86_400_000 };
+
+/// What a key asks the window to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Make a project with this title.
+    Create(String),
+    /// Join with this link.
+    Join(String),
+    /// Paste the clipboard into the focused field.
+    Paste,
+    /// Copy the link on show.
+    Copy,
+    /// Make a link of this kind for the selected project.
+    NewLink(LinkKind),
+    /// Let the first waiting person in.
+    ApproveFirst,
+    /// Turn the first waiting person away.
+    DenyFirst,
+    /// Select the project above or below (-1, +1).
+    Move(i32),
+    /// Quit.
+    Quit,
+}
+
+/// The keyboard state.
+#[derive(Clone, Debug, Default)]
+pub struct Ui {
+    /// Which field has the keyboard.
+    pub focus: Focus,
+    /// The new project's title.
+    pub title: Field,
+    /// The link to join.
+    pub join: Field,
+}
+
+/// The modifier keys that matter here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    /// Ctrl.
+    pub ctrl: bool,
+    /// Shift.
+    pub shift: bool,
+}
+
+impl Ui {
+    fn field(&mut self) -> Option<&mut Field> {
+        match self.focus {
+            Focus::None => None,
+            Focus::NewTitle => Some(&mut self.title),
+            Focus::JoinLink => Some(&mut self.join),
+        }
+    }
+
+    /// A key went down. `key` is GPUI's key name, `typed` the character it types, if any.
+    pub fn key(&mut self, key: &str, typed: Option<&str>, m: Mods) -> Option<Action> {
+        if m.ctrl {
+            return match (key, m.shift) {
+                ("n", _) => {
+                    self.focus = Focus::NewTitle;
+                    None
+                }
+                ("j", _) => {
+                    self.focus = Focus::JoinLink;
+                    None
+                }
+                ("v", _) if self.focus != Focus::None => Some(Action::Paste),
+                ("c", _) => Some(Action::Copy),
+                ("l", false) => Some(Action::NewLink(VIEWER_LINK)),
+                ("l", true) => Some(Action::NewLink(OPEN_VIEWER_LINK)),
+                ("e", _) => Some(Action::NewLink(EDITOR_LINK)),
+                ("a", _) => Some(Action::ApproveFirst),
+                ("d", _) => Some(Action::DenyFirst),
+                ("q", _) => Some(Action::Quit),
+                _ => None,
+            };
+        }
+        let focus = self.focus;
+        if let Some(f) = self.field() {
+            match key {
+                "escape" => self.focus = Focus::None,
+                "backspace" => f.backspace(),
+                "enter" => {
+                    let t = f.take();
+                    self.focus = Focus::None;
+                    if !t.is_empty() {
+                        return Some(if focus == Focus::NewTitle { Action::Create(t) } else { Action::Join(t) });
+                    }
+                }
+                _ => {
+                    if let Some(c) = typed {
+                        f.insert(c);
+                    }
+                }
+            }
+            return None;
+        }
+        match key {
+            "up" => Some(Action::Move(-1)),
+            "down" => Some(Action::Move(1)),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const NO: Mods = Mods { ctrl: false, shift: false };
+    const CTRL: Mods = Mods { ctrl: true, shift: false };
+
+    fn typed(ui: &mut Ui, s: &str) {
+        for c in s.chars() {
+            let k = c.to_string();
+            assert_eq!(ui.key(&k, Some(&k), NO), None);
+        }
+    }
+
+    #[test]
+    fn a_title_is_typed_and_entered() {
+        let mut ui = Ui::default();
+        assert_eq!(ui.key("n", None, CTRL), None);
+        assert_eq!(ui.focus, Focus::NewTitle);
+        typed(&mut ui, "Summer Beatt");
+        ui.key("backspace", None, NO);
+        assert_eq!(ui.title.text(), "Summer Beat");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::Create("Summer Beat".into())));
+        assert_eq!((ui.focus, ui.title.text()), (Focus::None, ""));
+        // an empty title does nothing
+        ui.key("n", None, CTRL);
+        typed(&mut ui, "   ");
+        assert_eq!(ui.key("enter", None, NO), None);
+    }
+
+    #[test]
+    fn a_link_is_pasted_and_joined_and_escape_leaves_the_field() {
+        let mut ui = Ui::default();
+        assert_eq!(ui.key("v", None, CTRL), None, "nothing to paste into");
+        ui.key("j", None, CTRL);
+        assert_eq!(ui.key("v", None, CTRL), Some(Action::Paste));
+        ui.join.insert("weirdnet-songnotes://join/p.i\n");
+        assert_eq!(ui.key("enter", None, NO), Some(Action::Join("weirdnet-songnotes://join/p.i".into())));
+        ui.key("j", None, CTRL);
+        typed(&mut ui, "x");
+        ui.key("escape", None, NO);
+        assert_eq!(ui.focus, Focus::None);
+        assert_eq!(ui.join.text(), "x", "escape keeps what was typed");
+    }
+
+    #[test]
+    fn shortcuts_work_outside_a_field_and_letters_do_not_leak() {
+        let mut ui = Ui::default();
+        assert_eq!(ui.key("l", None, CTRL), Some(Action::NewLink(VIEWER_LINK)));
+        assert_eq!(ui.key("l", None, Mods { ctrl: true, shift: true }), Some(Action::NewLink(OPEN_VIEWER_LINK)));
+        assert_eq!(ui.key("e", None, CTRL), Some(Action::NewLink(EDITOR_LINK)));
+        assert_eq!(ui.key("a", None, CTRL), Some(Action::ApproveFirst));
+        assert_eq!(ui.key("d", None, CTRL), Some(Action::DenyFirst));
+        assert_eq!(ui.key("c", None, CTRL), Some(Action::Copy));
+        assert_eq!(ui.key("down", None, NO), Some(Action::Move(1)));
+        assert_eq!(ui.key("a", Some("a"), NO), None);
+        assert_eq!((ui.title.text(), ui.join.text()), ("", ""));
+        assert_eq!(ui.key("q", None, CTRL), Some(Action::Quit));
+    }
+}

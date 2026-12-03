@@ -1,0 +1,26 @@
+[package]
+name = "collab-desktop"
+description = "SongNotes collab: the GPUI desktop window (a thin layer over collab-core)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "collab"
+path = "src/main.rs"
+
+[dependencies]
+collab-core.workspace = true
+weirdnet-collab.workspace = true
+weirdnet-songnotes.workspace = true
+weirdnet-net.workspace = true
+tokio.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true

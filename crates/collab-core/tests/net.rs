@@ -97,3 +97,10 @@ async fn join_by_link_approve_expire_revoke_and_deny_over_the_network() {
     // your own link is not a join
     assert!(matches!(host.net.join(&host.shared, &auto, now_ms()).await, Err(JoinError::OwnProject)));
 }
+
+#[test]
+fn the_network_side_can_be_shared_with_tasks() {
+    fn shareable<T: Send + Sync>() {}
+    shareable::<Net>();
+    shareable::<Shared>();
+}

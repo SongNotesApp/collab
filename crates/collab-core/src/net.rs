@@ -184,7 +184,8 @@ pub struct Net {
     node: Arc<Node<String, String>>,
     dialer: Arc<NetDialer<String, String>>,
     client: Client,
-    _server: Server,
+    // behind a lock only so `Net` is `Sync` and can be shared with tasks; never locked
+    _server: std::sync::Mutex<Server>,
 }
 
 impl Net {
@@ -197,7 +198,7 @@ impl Net {
             .map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
-        Ok(Net { node, dialer, client, _server: server })
+        Ok(Net { node, dialer, client, _server: std::sync::Mutex::new(server) })
     }
 
     /// This node's user id.
