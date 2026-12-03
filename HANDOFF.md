@@ -2,6 +2,22 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C6 talkback
+
+- What changed:
+  - Crates: [weirdnet-audio-engine 0.4.0](https://crates.io/crates/weirdnet-audio-engine/0.4.0) (input sources, `talkback`: mic switch, gate, speaker bus, ducker) and 0.4.1 (gain ramp); [weirdnet-songnotes 0.9.0](https://crates.io/crates/weirdnet-songnotes/0.9.0) (`talk`, `Req::{Talk, Mic, MuteMic}`, local `Talking`); [weirdnet-audio-record 0.2.0](https://crates.io/crates/weirdnet-audio-record/0.2.0) (`SourceKind::Talkback`).
+  - `collab-core`:
+    - `Shared` keeps a `TalkRoom` per hosted project. `talk_state` drops anyone who is no longer a member and keeps them muted.
+    - `HostService` answers `Talk` (`mic.listen` or `mic.talk`), `Mic` (`mic.talk`; the stream id must be the caller's own) and `MuteMic` (`mic.manage`).
+    - `talk::Talkback` runs the devices and `talk::TalkLink` does the work: capture through the gate into a 48 kHz mono stream (with the `kind=talkback` parameter) served to members only; subscriptions to the voices you may hear; `tick` (announce, read the room, follow the voices, apply a forced mute); `follow` (a project change mutes); `mute_mic`; per-person volume kept across reconnects. `LoopSource` is the honest test mic. The local `Talking` request is answered from the bus.
+  - Desktop: a Talkback block above People, with the mic first, push to talk with Hold to talk, Mute talkback, and Mute everyone for `mic.manage`. Each person gets a talking light, Mute for me, volume and a host mic mute. `COLLAB_AUDIO`, `COLLAB_MIC`, and `talk:` log lines under `COLLAB_LOG`.
+  - CI: ALSA and PipeWire dev packages, freed runner disk, line-table debug info. Two runs had died with a linker bus error from a full disk, and one because the PipeWire headers were missing.
+- Checks:
+  - `tests/talk.rs` (three people on loopback): mics start muted and send nothing; once unmuted, host and editor hear each other; the viewer hears both and cannot talk; per-person mute; Talking for stage apps; host mute, mute-all sparing the host, an editor refused `mic.manage`; a kick removes and mutes; a project change mutes. Measured pipeline latency (capture block → send tick → loopback → 60 ms jitter buffer → output): 60–71 ms over five runs.
+  - `scripts/virtual/run-talk.sh` (real windows, private PipeWire null sink, `COLLAB_MIC=tone`), all passed. Covers: muted at start; host unmutes and the editor hears; the editor unmutes and the host hears; the null sink peaks at −6.3 dB while both talk; the editor's drum machine ducks (gain 0.507 at 6 dB); the host's per-person mute forces the editor's mic off; the editor's Mute talkback leaves them hearing nothing.
+  - Re-run after the layout change: `run-join.sh` passes again (role and Remove clicks moved; it runs with `COLLAB_AUDIO=off`); `run-permissions.sh`, `run-chat.sh` and `run-contacts.sh` pass; the drum machine's `run-collab.sh` is 25/25 again.
+- Known limits: talkback is raw PCM (no codec yet), so expect about 0.77 Mbit/s per voice. A new joiner is heard by others once their views refresh (up to 5 s). Device latency comes on top of the 60–71 ms pipeline.
+
 ## 2026-12-03: C5 the collab app answers for stage apps
 
 - What changed:
