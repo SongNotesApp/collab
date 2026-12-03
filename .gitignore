@@ -2,3 +2,4 @@
 *.part
 /dist
 /build
+/phone-run/

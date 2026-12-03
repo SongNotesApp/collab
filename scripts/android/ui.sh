@@ -59,3 +59,8 @@ ui_field() {
 ui_match() {
   RE=$1 perl -ne '($l) = /^(.*)\|\d+\|\d+$/; if ($l =~ /$ENV{RE}/) { print; exit }'
 }
+
+# ui_hide_keyboard: closes the soft keyboard if it is up (it covers the tab bar).
+ui_hide_keyboard() {
+  if ad shell dumpsys input_method | grep -q "mInputShown=true"; then ad shell input keyevent KEYCODE_BACK; sleep 1; fi
+}

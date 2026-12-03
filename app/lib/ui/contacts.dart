@@ -27,7 +27,7 @@ class _ContactsTabState extends State<ContactsTab> {
     final s = widget.screen;
     final c = s.conversation;
     if (c != null) return conversation(c);
-    return ListView(padding: const EdgeInsets.all(12), children: [
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
       Card(
         child: Padding(
           padding: const EdgeInsets.all(12),

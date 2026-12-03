@@ -21,7 +21,7 @@ class _ProjectsTabState extends State<ProjectsTab> {
   @override
   Widget build(BuildContext context) {
     final s = widget.screen;
-    return ListView(padding: const EdgeInsets.all(12), children: [
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
       Row(children: [
         Expanded(child: TextField(key: const Key('new-title'), controller: title, decoration: const InputDecoration(hintText: 'New project name'))),
         TextButton(
