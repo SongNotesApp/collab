@@ -14,6 +14,40 @@ impl Collab {
         let Some(t) = &self.talk else { return };
         let link = t.link().clone();
         link.follow(self.selected.clone());
+        if self.log {
+            let sw = link.switch();
+            let v = link.view();
+            let mic = if sw.live() {
+                "live"
+            } else if sw.forced_mute() {
+                "forced"
+            } else if sw.muted() {
+                "muted"
+            } else {
+                "held"
+            };
+            let hear: Vec<String> = link
+                .bus()
+                .stats()
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{} level {:.3} played {} underruns {}",
+                        collab_desktop::text::short_id(&UserId::parse(&s.id).unwrap_or_else(|_| self.net.me())),
+                        s.level,
+                        s.played,
+                        s.underruns
+                    )
+                })
+                .collect();
+            println!(
+                "talk: mic {mic} can_talk {} sent {} speakers {} hear [{}]",
+                v.can_talk,
+                v.sent,
+                v.state.as_ref().map_or(0, |s| s.speakers.len()),
+                hear.join("; ")
+            );
+        }
         self.net_task(cx, async move { link.tick(now_ms()).await }, |_, _, _| {});
     }
 
@@ -66,6 +100,8 @@ impl Collab {
             if let Some(tb) = &t.talk {
                 let s = tb.link().switch();
                 s.set_muted(!s.muted());
+                let m = if s.muted() { "Mic muted" } else { "Mic unmuted" };
+                t.say(m);
             }
         }));
         let state = if !view.can_talk {
