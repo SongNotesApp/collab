@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
-use weirdnet_collab::{Approval, Ctx, Explained, InviteSpec, InviteState, Permission, Project, ProjectId, RecordId, Redeemed, RoleId};
+use weirdnet_collab::{
+    Approval, ConsentGrant, Ctx, Decision, Duration, Effect, Explained, GrantStreams, InviteSpec, InviteState, Permission, Project, ProjectId,
+    RecordId, Redeemed, Revocation, RoleId, Rule, Step, StreamId, Subject,
+};
+use weirdnet_songnotes::ConsentRequest;
 use weirdnet_songnotes::{AnyLink, DeepLink, Here, JoinLink, Keypair, Panel, Person, ProjectView, UserId, roles};
 
 /// One project in the list.
@@ -57,6 +61,9 @@ pub enum LibError {
     /// The saved library is unreadable.
     #[error("saved library: {0}")]
     Saved(String),
+    /// Too many open questions from one person.
+    #[error("too many questions waiting")]
+    TooMany,
     /// A file problem.
     #[error("{0}")]
     Io(#[from] std::io::Error),
@@ -85,7 +92,12 @@ struct Saved {
     requests: BTreeMap<ProjectId, Request>,
     #[serde(default)]
     addrs: BTreeMap<UserId, Vec<String>>,
+    #[serde(default)]
+    consent_queue: Vec<ConsentRequest>,
 }
+
+/// Open consent questions one person may have waiting in one project.
+pub const MAX_QUESTIONS: usize = 32;
 
 /// The app's projects.
 pub struct Library {
@@ -276,7 +288,22 @@ impl Library {
         let title = self.saved.entries.get(id).map(|e| e.title.clone()).unwrap_or_else(|| id.to_string());
         let mut audit: Vec<_> = p.audit_for(who).into_iter().cloned().collect();
         audit.sort_by_key(|e| e.at_ms);
-        Ok(ProjectView { project: id.clone(), title, host, standing, people, audit, at_ms: now })
+        let mut v = ProjectView {
+            project: id.clone(),
+            title,
+            host,
+            standing,
+            people,
+            audit,
+            at_ms: now,
+            consent_requests: vec![],
+            grants: vec![],
+            rights: vec![],
+        };
+        v.consent_requests = self.questions_for(id, who);
+        v.grants = self.grants_of(id, who);
+        v.rights = self.rights_of(id, who, now);
+        Ok(v)
     }
 
     /// The host's answer about a project you joined: your role and its title follow it; if you
@@ -353,6 +380,214 @@ impl Library {
     pub fn explain(&self, id: &ProjectId, who: &UserId, permission: &str, now: i64) -> Result<Explained, LibError> {
         let p = self.saved.hosted.get(id).ok_or(LibError::NotHost)?;
         Ok(p.decide(who, &Permission::new(permission), &Ctx::at(now)))
+    }
+
+    // ---- permissions and consent (C4) ------------------------------------------------------
+
+    fn hosted_ref(&self, id: &ProjectId) -> Result<&Project, LibError> {
+        self.saved.hosted.get(id).ok_or(LibError::UnknownProject)
+    }
+
+    fn require_member(&self, id: &ProjectId, who: &UserId) -> Result<(), LibError> {
+        match self.status_of(id, who)? {
+            Standing::Member(_) => Ok(()),
+            _ => Err(LibError::Collab(weirdnet_collab::Error::NotMember)),
+        }
+    }
+
+    /// May `who` do `permission` in a project you host (to `owner`'s audio, one `stream`)? A
+    /// "needs consent" answer queues the question for the owner. With `act`, `who` is doing it
+    /// now, so a once-only consent that allowed it is used up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn can(
+        &mut self,
+        id: &ProjectId,
+        who: &UserId,
+        permission: &str,
+        owner: Option<&UserId>,
+        stream: Option<&str>,
+        act: bool,
+        now: i64,
+    ) -> Result<Explained, LibError> {
+        self.require_member(id, who)?;
+        let p = self.hosted_ref(id)?;
+        let mut ctx = Ctx::at(now);
+        if let Some(o) = owner {
+            ctx = ctx.audio(o, stream);
+        }
+        let e = p.decide(who, &Permission::new(permission), &ctx);
+        match &e.decision {
+            Decision::NeedsConsent { owner } => {
+                let q = ConsentRequest {
+                    project: id.clone(),
+                    requester: who.clone(),
+                    owner: owner.clone(),
+                    permission: Permission::new(permission),
+                    stream: stream.map(StreamId::new),
+                };
+                let queue = &mut self.saved.consent_queue;
+                if !queue.contains(&q) {
+                    if queue.iter().filter(|x| x.project == *id && x.requester == *who).count() >= MAX_QUESTIONS {
+                        return Err(LibError::TooMany);
+                    }
+                    queue.push(q);
+                }
+            }
+            Decision::Allowed if act => {
+                let once = e.chain.iter().find_map(|s| match s {
+                    Step::Consent { grant, duration: Duration::Once, .. } => Some(grant.clone()),
+                    _ => None,
+                });
+                if let Some(g) = once {
+                    self.hosted_mut(id)?.spend_consent(&g, now)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(e)
+    }
+
+    /// Consent questions waiting for `owner` in a project you host, oldest first.
+    pub fn questions_for(&self, id: &ProjectId, owner: &UserId) -> Vec<ConsentRequest> {
+        self.saved.consent_queue.iter().filter(|q| &q.project == id && &q.owner == owner).cloned().collect()
+    }
+
+    fn answered(&mut self, g: &ConsentGrant) {
+        self.saved.consent_queue.retain(|q| {
+            !(q.project == g.project && q.owner == g.owner && q.requester == g.grantee && q.permission == g.permission && g.covers(q.stream.as_ref()))
+        });
+    }
+
+    /// Take in a consent `from` signed (they must be its owner) for a project you host.
+    pub fn accept_grant(&mut self, from: &UserId, g: ConsentGrant) -> Result<(), LibError> {
+        if &g.owner != from {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
+        }
+        self.require_member(&g.project, from)?;
+        self.hosted_mut(&g.project)?.accept_consent(g.clone())?;
+        self.answered(&g);
+        Ok(())
+    }
+
+    /// Take in a revocation `from` signed (they must own the grant) for a project you host.
+    pub fn accept_revocation(&mut self, id: &ProjectId, from: &UserId, r: Revocation) -> Result<(), LibError> {
+        if &r.owner != from {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
+        }
+        Ok(self.hosted_mut(id)?.accept_revocation(r)?)
+    }
+
+    /// `from` (the owner) says no to a question in a project you host.
+    pub fn decline(&mut self, from: &UserId, q: &ConsentRequest) -> Result<bool, LibError> {
+        if &q.owner != from {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
+        }
+        let before = self.saved.consent_queue.len();
+        self.saved.consent_queue.retain(|x| x != q);
+        Ok(self.saved.consent_queue.len() != before)
+    }
+
+    /// Say yes to a question about your own audio, signed with your key. In a project you host
+    /// it takes effect here (and is in the audit); for a joined project, send the grant to the
+    /// host.
+    pub fn sign_grant(&mut self, q: &ConsentRequest, how: Duration, all_streams: bool, now: i64) -> Result<ConsentGrant, LibError> {
+        if q.owner != self.me() {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
+        }
+        if self.saved.hosted.contains_key(&q.project) {
+            let me = self.me.clone();
+            let streams = match (&q.stream, all_streams) {
+                (Some(s), false) => GrantStreams::Only(vec![s.clone()]),
+                _ => GrantStreams::All,
+            };
+            let g = self.hosted_mut(&q.project)?.grant_consent(&me, &q.requester, q.permission.as_str(), streams, how, now)?;
+            self.answered(&g);
+            return Ok(g);
+        }
+        weirdnet_songnotes::service::sign_grant(&self.me, q, how, all_streams, now).map_err(|e| LibError::Saved(e.to_string()))
+    }
+
+    /// Take back a grant you gave. In a project you host it takes effect here; for a joined
+    /// project, send the revocation to the host.
+    pub fn sign_revocation(&mut self, g: &ConsentGrant, now: i64) -> Result<Revocation, LibError> {
+        if g.owner != self.me() {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
+        }
+        if self.saved.hosted.contains_key(&g.project) {
+            let me = self.me.clone();
+            return Ok(self.hosted_mut(&g.project)?.revoke_consent(&me, &g.id, now)?);
+        }
+        weirdnet_songnotes::service::sign_revocation(&self.me, g, now).map_err(|e| LibError::Saved(e.to_string()))
+    }
+
+    /// The hosted project holding grant `grant`.
+    pub fn project_of_grant(&self, grant: &RecordId) -> Option<ProjectId> {
+        self.saved.hosted.iter().find(|(_, p)| p.members().any(|m| p.consents_of(&m.user).any(|g| &g.id == grant))).map(|(id, _)| id.clone())
+    }
+
+    /// Live grants in a project you host that `who` gave or holds.
+    pub fn grants_of(&self, id: &ProjectId, who: &UserId) -> Vec<ConsentGrant> {
+        let Some(p) = self.saved.hosted.get(id) else { return vec![] };
+        let mut v: Vec<ConsentGrant> =
+            p.members().flat_map(|m| p.consents_of(&m.user)).filter(|g| &g.owner == who || &g.grantee == who).cloned().collect();
+        v.sort_by_key(|g| g.granted_ms);
+        v
+    }
+
+    /// `who`'s decision for every permission in a project you host.
+    pub fn rights_of(&self, id: &ProjectId, who: &UserId, now: i64) -> Vec<Explained> {
+        let Some(p) = self.saved.hosted.get(id) else { return vec![] };
+        p.roles().catalog().iter().map(|perm| p.decide(who, perm, &Ctx::at(now))).collect()
+    }
+
+    /// Set a project-level override for one person or a role in a project you host. It holds in
+    /// every app. Replaces an earlier override for the same person (or role) and permission.
+    pub fn set_override(&mut self, id: &ProjectId, subject: Subject, permission: &str, effect: Effect, now: i64) -> Result<RecordId, LibError> {
+        let me = self.me.clone();
+        let old: Vec<RecordId> =
+            self.overrides(id).into_iter().filter(|r| r.subject == subject && r.permission.as_str() == permission).map(|r| r.id.clone()).collect();
+        let p = self.hosted_mut(id)?;
+        for r in old {
+            p.remove_rule(&me, &r, now)?;
+        }
+        Ok(p.set_rule(&me, subject, permission, effect, None, now)?)
+    }
+
+    /// Clear the override for `subject` and `permission`. Returns whether there was one.
+    pub fn clear_override(&mut self, id: &ProjectId, subject: &Subject, permission: &str, now: i64) -> Result<bool, LibError> {
+        let me = self.me.clone();
+        let old: Vec<RecordId> =
+            self.overrides(id).into_iter().filter(|r| &r.subject == subject && r.permission.as_str() == permission).map(|r| r.id.clone()).collect();
+        let p = self.hosted_mut(id)?;
+        for r in &old {
+            p.remove_rule(&me, r, now)?;
+        }
+        Ok(!old.is_empty())
+    }
+
+    /// The overrides in a project you host.
+    pub fn overrides(&self, id: &ProjectId) -> Vec<&Rule> {
+        self.saved.hosted.get(id).map(|p| p.rules().iter().collect()).unwrap_or_default()
+    }
+
+    /// The override for `subject` and `permission`, if any.
+    pub fn override_for(&self, id: &ProjectId, subject: &Subject, permission: &str) -> Option<Effect> {
+        self.overrides(id).into_iter().rev().find(|r| &r.subject == subject && r.permission.as_str() == permission).map(|r| r.effect)
+    }
+
+    /// Who may record whom in a project you host: (recorder, owner, decision), recorders and
+    /// owners in member order, nobody paired with themselves.
+    pub fn who_records_whom(&self, id: &ProjectId, now: i64) -> Vec<(UserId, UserId, Explained)> {
+        let Some(p) = self.saved.hosted.get(id) else { return vec![] };
+        let users: Vec<UserId> = p.members().map(|m| m.user.clone()).collect();
+        let perm = Permission::new(weirdnet_songnotes::perm::STREAM_RECORD);
+        let mut v = vec![];
+        for r in &users {
+            for o in users.iter().filter(|o| *o != r) {
+                v.push((r.clone(), o.clone(), p.decide(r, &perm, &Ctx::at(now).audio(o, None))));
+            }
+        }
+        v
     }
 
     /// What a pasted or clicked link means here.

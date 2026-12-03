@@ -5,13 +5,13 @@
 use crate::library::{LibError, Standing};
 use crate::shared::Shared;
 use std::sync::Arc;
-use weirdnet_collab::{InviteError, ProjectId};
+use weirdnet_collab::{ConsentGrant, Duration, Explained, InviteError, ProjectId};
 use weirdnet_net::{Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, Service, ServiceError, SessionOptions};
 use weirdnet_songnotes::service::client;
 pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
-use weirdnet_songnotes::{Activity, JoinLink, ProjectView, UserId};
+use weirdnet_songnotes::{Activity, ConsentRequest, JoinLink, ProjectView, UserId};
 
 fn app(code: &str) -> ServiceError {
     ServiceError::App { code: code.into(), message: code.into() }
@@ -35,6 +35,12 @@ pub fn code_for(e: &LibError) -> &'static str {
             _ => "refused",
         },
         LibError::Link(_) => "bad-link",
+        LibError::TooMany => "too-many",
+        LibError::Collab(C::NotOwner) => "not-owner",
+        LibError::Collab(C::BadSignature) => "bad-signature",
+        LibError::Collab(C::Duplicate) => "duplicate",
+        LibError::Collab(C::NoSuchRecord) => "unknown-grant",
+        LibError::Collab(C::NotGated) => "not-gated",
         _ => "refused",
     }
 }
@@ -78,6 +84,21 @@ impl HostService {
                 self.0.note_here(&project, who, &name, activity, now);
                 Ok(Resp::Noted)
             }
+            Req::Can { project, permission, owner, stream, act } => self
+                .0
+                .write(|l| l.can(&project, who, &permission, owner.as_ref(), stream.as_deref(), act, now))
+                .map(|e| Resp::Decision(Box::new(e)))
+                .map_err(fail),
+            Req::Grant { grant } => self.0.write(|l| l.accept_grant(who, grant)).map(|_| Resp::Noted).map_err(fail),
+            Req::Revoke { revocation } => {
+                // the grant names its project; find which hosted project holds it
+                let project = self.0.read(|l| l.project_of_grant(&revocation.grant)).ok_or(app("unknown-grant"))?;
+                self.0.write(|l| l.accept_revocation(&project, who, revocation)).map(|_| Resp::Noted).map_err(fail)
+            }
+            Req::Decline { request } => {
+                self.0.read(|l| l.status_of(&request.project, who)).map_err(fail)?;
+                self.0.write(|l| l.decline(who, &request)).map(|_| Resp::Noted).map_err(fail)
+            }
         }
     }
 }
@@ -105,6 +126,10 @@ impl Service for HostService {
             Req::Status { .. } => "collab.status",
             Req::Sync { .. } => "collab.sync",
             Req::Here { .. } => "collab.here",
+            Req::Can { .. } => "collab.can",
+            Req::Grant { .. } => "collab.grant",
+            Req::Revoke { .. } => "collab.revoke",
+            Req::Decline { .. } => "collab.decline",
         })
     }
 
@@ -274,6 +299,63 @@ impl Net {
         let host = shared.read(|l| l.entry(project).map(|e| e.host.clone())).ok_or(JoinError::NoRequest)?;
         let s = self.session(shared, &host).await?;
         Ok(client::here(&s, project, app, activity).await?)
+    }
+
+    fn host_of(shared: &Shared, project: &ProjectId) -> Result<UserId, JoinError> {
+        shared.read(|l| l.entry(project).map(|e| e.host.clone())).ok_or(JoinError::NoRequest)
+    }
+
+    /// Ask a joined project's host whether you may do something (as a stage app does). In a
+    /// project you host, the answer is made here.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn can(
+        &self,
+        shared: &Shared,
+        project: &ProjectId,
+        permission: &str,
+        owner: Option<&UserId>,
+        stream: Option<&str>,
+        act: bool,
+        now: i64,
+    ) -> Result<Explained, JoinError> {
+        if shared.read(|l| l.hosted(project).is_some()) {
+            let me = shared.read(|l| l.me());
+            return Ok(shared.write(|l| l.can(project, &me, permission, owner, stream, act, now))?);
+        }
+        let s = self.session(shared, &Self::host_of(shared, project)?).await?;
+        Ok(client::can(&s, project, permission, owner, stream, act).await?)
+    }
+
+    /// Say yes to a question about your audio: signed here and, for a joined project, handed to
+    /// the host. Returns the grant.
+    pub async fn grant(&self, shared: &Shared, q: &ConsentRequest, how: Duration, all_streams: bool, now: i64) -> Result<ConsentGrant, JoinError> {
+        let g = shared.write(|l| l.sign_grant(q, how, all_streams, now))?;
+        if shared.read(|l| l.hosted(&q.project).is_none()) {
+            let s = self.session(shared, &Self::host_of(shared, &q.project)?).await?;
+            client::grant(&s, g.clone()).await?;
+        }
+        Ok(g)
+    }
+
+    /// Take back a grant you gave.
+    pub async fn revoke(&self, shared: &Shared, g: &ConsentGrant, now: i64) -> Result<(), JoinError> {
+        let r = shared.write(|l| l.sign_revocation(g, now))?;
+        if shared.read(|l| l.hosted(&g.project).is_none()) {
+            let s = self.session(shared, &Self::host_of(shared, &g.project)?).await?;
+            client::revoke(&s, r).await?;
+        }
+        Ok(())
+    }
+
+    /// Say no to a question about your audio.
+    pub async fn decline(&self, shared: &Shared, q: &ConsentRequest) -> Result<(), JoinError> {
+        if shared.read(|l| l.hosted(&q.project).is_some()) {
+            let me = shared.read(|l| l.me());
+            shared.write(|l| l.decline(&me, q))?;
+            return Ok(());
+        }
+        let s = self.session(shared, &Self::host_of(shared, &q.project)?).await?;
+        Ok(client::decline(&s, q.clone()).await?)
     }
 
     /// The last view of a joined project (for the window).
