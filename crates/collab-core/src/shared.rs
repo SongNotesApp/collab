@@ -5,7 +5,8 @@ use crate::library::Library;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use tokio::sync::watch;
-use weirdnet_songnotes::service::PRESENCE_TTL_MS;
+use weirdnet_collab::ChatItem;
+use weirdnet_songnotes::service::{ChatPage, PRESENCE_TTL_MS};
 use weirdnet_songnotes::{Activity, Here, ProjectId, ProjectView, UserId};
 
 type Presence = BTreeMap<ProjectId, BTreeMap<UserId, Vec<Here>>>;
@@ -16,6 +17,7 @@ pub struct Shared {
     rev: watch::Sender<u64>,
     here: Mutex<Presence>,
     views: Mutex<BTreeMap<ProjectId, ProjectView>>,
+    chats: Mutex<BTreeMap<ProjectId, (u64, Vec<ChatItem>)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -25,7 +27,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Shared {
     /// Share `lib`.
     pub fn new(lib: Library) -> Self {
-        Shared { lib: Mutex::new(lib), rev: watch::channel(0).0, here: Mutex::default(), views: Mutex::default() }
+        Shared { lib: Mutex::new(lib), rev: watch::channel(0).0, here: Mutex::default(), views: Mutex::default(), chats: Mutex::default() }
     }
 
     /// Read the library.
@@ -107,5 +109,30 @@ impl Shared {
         if lock(&self.views).remove(project).is_some() {
             self.bump();
         }
+    }
+
+    /// The chat of a joined project as last pulled, and the sequence number to ask from. A
+    /// hosted project's chat is in the library.
+    pub fn chat(&self, project: &ProjectId) -> (u64, Vec<ChatItem>) {
+        lock(&self.chats).get(project).cloned().unwrap_or_default()
+    }
+
+    /// Merge a page of chat changes for a joined project. Returns the new or changed items.
+    pub fn merge_chat(&self, project: &ProjectId, page: ChatPage) -> Vec<ChatItem> {
+        let mut c = lock(&self.chats);
+        let e = c.entry(project.clone()).or_default();
+        let changed = page.items.clone();
+        weirdnet_collab::chat::merge(&mut e.1, page.items);
+        e.0 = e.0.max(page.seq);
+        drop(c);
+        if !changed.is_empty() {
+            self.bump();
+        }
+        changed
+    }
+
+    /// Forget the chat of a project you left.
+    pub fn drop_chat(&self, project: &ProjectId) {
+        lock(&self.chats).remove(project);
     }
 }

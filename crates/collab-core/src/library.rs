@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use weirdnet_collab::{
-    Approval, ConsentGrant, Ctx, Decision, Duration, Effect, Explained, GrantStreams, InviteSpec, InviteState, Permission, Project, ProjectId,
-    RecordId, Redeemed, Revocation, RoleId, Rule, Step, StreamId, Subject,
+    Approval, AuditEntry, ChatError, ChatItem, ChatLog, ChatMessage, ConsentGrant, Ctx, Decision, Duration, Effect, Explained, GrantStreams,
+    InviteSpec, InviteState, Permission, Project, ProjectId, RecordId, Redeemed, Revocation, RoleId, Rule, Step, StreamId, Subject,
 };
 use weirdnet_songnotes::ConsentRequest;
+use weirdnet_songnotes::service::{ChatPage, chat_perms, mentions_in};
 use weirdnet_songnotes::{AnyLink, DeepLink, Here, JoinLink, Keypair, Panel, Person, ProjectView, UserId, roles};
 
 /// One project in the list.
@@ -61,6 +62,9 @@ pub enum LibError {
     /// The saved library is unreadable.
     #[error("saved library: {0}")]
     Saved(String),
+    /// The chat refused.
+    #[error("chat: {0}")]
+    Chat(#[from] ChatError),
     /// Too many open questions from one person.
     #[error("too many questions waiting")]
     TooMany,
@@ -94,6 +98,8 @@ struct Saved {
     addrs: BTreeMap<UserId, Vec<String>>,
     #[serde(default)]
     consent_queue: Vec<ConsentRequest>,
+    #[serde(default)]
+    chats: BTreeMap<ProjectId, ChatLog>,
 }
 
 /// Open consent questions one person may have waiting in one project.
@@ -459,22 +465,31 @@ impl Library {
     }
 
     /// Take in a consent `from` signed (they must be its owner) for a project you host.
-    pub fn accept_grant(&mut self, from: &UserId, g: ConsentGrant) -> Result<(), LibError> {
+    pub fn accept_grant(&mut self, from: &UserId, g: ConsentGrant, entry: Option<AuditEntry>) -> Result<(), LibError> {
         if &g.owner != from {
             return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
         }
         self.require_member(&g.project, from)?;
-        self.hosted_mut(&g.project)?.accept_consent(g.clone())?;
+        let p = self.hosted_mut(&g.project)?;
+        match entry {
+            Some(e) => p.accept_consent_logged(g.clone(), e)?,
+            None => p.accept_consent(g.clone())?,
+        }
         self.answered(&g);
         Ok(())
     }
 
     /// Take in a revocation `from` signed (they must own the grant) for a project you host.
-    pub fn accept_revocation(&mut self, id: &ProjectId, from: &UserId, r: Revocation) -> Result<(), LibError> {
+    pub fn accept_revocation(&mut self, id: &ProjectId, from: &UserId, r: Revocation, entry: Option<AuditEntry>) -> Result<(), LibError> {
         if &r.owner != from {
             return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
         }
-        Ok(self.hosted_mut(id)?.accept_revocation(r)?)
+        let p = self.hosted_mut(id)?;
+        match entry {
+            Some(e) => p.accept_revocation_logged(r, e)?,
+            None => p.accept_revocation(r)?,
+        }
+        Ok(())
     }
 
     /// `from` (the owner) says no to a question in a project you host.
@@ -489,8 +504,14 @@ impl Library {
 
     /// Say yes to a question about your own audio, signed with your key. In a project you host
     /// it takes effect here (and is in the audit); for a joined project, send the grant to the
-    /// host.
-    pub fn sign_grant(&mut self, q: &ConsentRequest, how: Duration, all_streams: bool, now: i64) -> Result<ConsentGrant, LibError> {
+    /// host with the audit entry you signed for it.
+    pub fn sign_grant(
+        &mut self,
+        q: &ConsentRequest,
+        how: Duration,
+        all_streams: bool,
+        now: i64,
+    ) -> Result<(ConsentGrant, Option<AuditEntry>), LibError> {
         if q.owner != self.me() {
             return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
         }
@@ -502,22 +523,26 @@ impl Library {
             };
             let g = self.hosted_mut(&q.project)?.grant_consent(&me, &q.requester, q.permission.as_str(), streams, how, now)?;
             self.answered(&g);
-            return Ok(g);
+            return Ok((g, None));
         }
-        weirdnet_songnotes::service::sign_grant(&self.me, q, how, all_streams, now).map_err(|e| LibError::Saved(e.to_string()))
+        let g = weirdnet_songnotes::service::sign_grant(&self.me, q, how, all_streams, now).map_err(|e| LibError::Saved(e.to_string()))?;
+        let e = AuditEntry::for_grant(&self.me, &g).map_err(|e| LibError::Saved(e.to_string()))?;
+        Ok((g, Some(e)))
     }
 
     /// Take back a grant you gave. In a project you host it takes effect here; for a joined
-    /// project, send the revocation to the host.
-    pub fn sign_revocation(&mut self, g: &ConsentGrant, now: i64) -> Result<Revocation, LibError> {
+    /// project, send the revocation to the host with its audit entry.
+    pub fn sign_revocation(&mut self, g: &ConsentGrant, now: i64) -> Result<(Revocation, Option<AuditEntry>), LibError> {
         if g.owner != self.me() {
             return Err(LibError::Collab(weirdnet_collab::Error::NotOwner));
         }
         if self.saved.hosted.contains_key(&g.project) {
             let me = self.me.clone();
-            return Ok(self.hosted_mut(&g.project)?.revoke_consent(&me, &g.id, now)?);
+            return Ok((self.hosted_mut(&g.project)?.revoke_consent(&me, &g.id, now)?, None));
         }
-        weirdnet_songnotes::service::sign_revocation(&self.me, g, now).map_err(|e| LibError::Saved(e.to_string()))
+        let r = weirdnet_songnotes::service::sign_revocation(&self.me, g, now).map_err(|e| LibError::Saved(e.to_string()))?;
+        let e = AuditEntry::for_revocation(&self.me, &r).map_err(|e| LibError::Saved(e.to_string()))?;
+        Ok((r, Some(e)))
     }
 
     /// The hosted project holding grant `grant`.
@@ -588,6 +613,50 @@ impl Library {
             }
         }
         v
+    }
+
+    // ---- chat (C4b) -----------------------------------------------------------------------
+
+    /// Take in a chat message `from` posted to a project you host.
+    pub fn say(&mut self, from: &UserId, m: ChatMessage, now: i64) -> Result<u64, LibError> {
+        let id = m.project.clone();
+        let p = self.saved.hosted.get(&id).ok_or(LibError::UnknownProject)?;
+        let log = self.saved.chats.entry(id).or_default();
+        Ok(log.post(p, &chat_perms(), from, m, now)?)
+    }
+
+    /// Post `text` yourself to a project you host; `@word` mentions are resolved against its
+    /// members.
+    pub fn say_own(&mut self, id: &ProjectId, text: &str, now: i64) -> Result<u64, LibError> {
+        let people: Vec<UserId> = self.hosted_ref(id)?.members().map(|m| m.user.clone()).collect();
+        let m = ChatMessage::sign(&self.me, id, text, mentions_in(text, &people), now).map_err(|e| LibError::Saved(e.to_string()))?;
+        let me = self.me();
+        self.say(&me, m, now)
+    }
+
+    /// `who` reacts to a message in a project you host.
+    pub fn react(&mut self, id: &ProjectId, who: &UserId, msg: &RecordId, reaction: &str, on: bool, now: i64) -> Result<u64, LibError> {
+        let p = self.saved.hosted.get(id).ok_or(LibError::UnknownProject)?;
+        Ok(self.saved.chats.entry(id.clone()).or_default().react(p, &chat_perms(), who, msg, reaction, on, now)?)
+    }
+
+    /// `who` deletes a message in a project you host.
+    pub fn unsay(&mut self, id: &ProjectId, who: &UserId, msg: &RecordId, now: i64) -> Result<u64, LibError> {
+        let p = self.saved.hosted.get(id).ok_or(LibError::UnknownProject)?;
+        Ok(self.saved.chats.entry(id.clone()).or_default().delete(p, &chat_perms(), who, msg, now)?)
+    }
+
+    /// The chat of a project you host changed after `since`, as `who` may read it.
+    pub fn chat_since(&self, id: &ProjectId, who: &UserId, since: u64, now: i64) -> Result<ChatPage, LibError> {
+        let p = self.saved.hosted.get(id).ok_or(LibError::UnknownProject)?;
+        let empty = ChatLog::default();
+        let log = self.saved.chats.get(id).unwrap_or(&empty);
+        Ok(ChatPage { items: log.since(p, &chat_perms(), who, since, now)?, seq: log.seq() })
+    }
+
+    /// The chat of a project you host, every message.
+    pub fn chat_items(&self, id: &ProjectId) -> Vec<ChatItem> {
+        self.saved.chats.get(id).map(|l| l.items().to_vec()).unwrap_or_default()
     }
 
     /// What a pasted or clicked link means here.

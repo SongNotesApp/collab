@@ -5,12 +5,12 @@
 use crate::library::{LibError, Standing};
 use crate::shared::Shared;
 use std::sync::Arc;
-use weirdnet_collab::{ConsentGrant, Duration, Explained, InviteError, ProjectId};
+use weirdnet_collab::{ChatItem, ConsentGrant, Duration, Explained, InviteError, ProjectId, RecordId};
 use weirdnet_net::{Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, Service, ServiceError, SessionOptions};
-use weirdnet_songnotes::service::client;
 pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
+use weirdnet_songnotes::service::{client, mentions_in};
 use weirdnet_songnotes::{Activity, ConsentRequest, JoinLink, ProjectView, UserId};
 
 fn app(code: &str) -> ServiceError {
@@ -36,6 +36,15 @@ pub fn code_for(e: &LibError) -> &'static str {
         },
         LibError::Link(_) => "bad-link",
         LibError::TooMany => "too-many",
+        LibError::Chat(c) => match c {
+            weirdnet_collab::ChatError::NotAllowed => "not-allowed",
+            weirdnet_collab::ChatError::BadSignature => "bad-signature",
+            weirdnet_collab::ChatError::NotYours => "not-yours",
+            weirdnet_collab::ChatError::NoSuchMessage => "unknown-message",
+            weirdnet_collab::ChatError::UnknownMention => "unknown-mention",
+            weirdnet_collab::ChatError::Duplicate => "duplicate",
+            _ => "bad-message",
+        },
         LibError::Collab(C::NotOwner) => "not-owner",
         LibError::Collab(C::BadSignature) => "bad-signature",
         LibError::Collab(C::Duplicate) => "duplicate",
@@ -89,16 +98,22 @@ impl HostService {
                 .write(|l| l.can(&project, who, &permission, owner.as_ref(), stream.as_deref(), act, now))
                 .map(|e| Resp::Decision(Box::new(e)))
                 .map_err(fail),
-            Req::Grant { grant } => self.0.write(|l| l.accept_grant(who, grant)).map(|_| Resp::Noted).map_err(fail),
-            Req::Revoke { revocation } => {
+            Req::Grant { grant, entry } => self.0.write(|l| l.accept_grant(who, grant, entry)).map(|_| Resp::Noted).map_err(fail),
+            Req::Revoke { revocation, entry } => {
                 // the grant names its project; find which hosted project holds it
                 let project = self.0.read(|l| l.project_of_grant(&revocation.grant)).ok_or(app("unknown-grant"))?;
-                self.0.write(|l| l.accept_revocation(&project, who, revocation)).map(|_| Resp::Noted).map_err(fail)
+                self.0.write(|l| l.accept_revocation(&project, who, revocation, entry)).map(|_| Resp::Noted).map_err(fail)
             }
             Req::Decline { request } => {
                 self.0.read(|l| l.status_of(&request.project, who)).map_err(fail)?;
                 self.0.write(|l| l.decline(who, &request)).map(|_| Resp::Noted).map_err(fail)
             }
+            Req::Say { message } => self.0.write(|l| l.say(who, message, now)).map(Resp::Seq).map_err(fail),
+            Req::React { project, message, reaction, on } => {
+                self.0.write(|l| l.react(&project, who, &message, &reaction, on, now)).map(Resp::Seq).map_err(fail)
+            }
+            Req::Unsay { project, message } => self.0.write(|l| l.unsay(&project, who, &message, now)).map(Resp::Seq).map_err(fail),
+            Req::Chat { project, since } => self.0.read(|l| l.chat_since(&project, who, since, now)).map(Resp::Chat).map_err(fail),
         }
     }
 }
@@ -130,6 +145,10 @@ impl Service for HostService {
             Req::Grant { .. } => "collab.grant",
             Req::Revoke { .. } => "collab.revoke",
             Req::Decline { .. } => "collab.decline",
+            Req::Say { .. } => "collab.say",
+            Req::React { .. } => "collab.react",
+            Req::Unsay { .. } => "collab.unsay",
+            Req::Chat { .. } => "collab.chat",
         })
     }
 
@@ -184,6 +203,7 @@ pub struct Net {
     node: Arc<Node<String, String>>,
     dialer: Arc<NetDialer<String, String>>,
     client: Client,
+    key: Keypair,
     // behind a lock only so `Net` is `Sync` and can be shared with tasks; never locked
     _server: std::sync::Mutex<Server>,
 }
@@ -191,14 +211,14 @@ pub struct Net {
 impl Net {
     /// Start a node with `key` and `cfg` and serve `shared`. Call inside a Tokio runtime.
     pub fn start(key: Keypair, cfg: NodeConfig, shared: Arc<Shared>) -> Result<Net, String> {
-        let node = Arc::new(Node::start(&WEIRDNET, key, cfg, Arc::new(NoRequests)).map_err(|e| e.to_string())?);
+        let node = Arc::new(Node::start(&WEIRDNET, key.clone(), cfg, Arc::new(NoRequests)).map_err(|e| e.to_string())?);
         let server = Server::builder(&node)
             .service(&protocol(), Arc::new(HostService(shared)), Arc::new(authorizer()), SessionOptions::default())
             .start()
             .map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
-        Ok(Net { node, dialer, client, _server: std::sync::Mutex::new(server) })
+        Ok(Net { node, dialer, client, key, _server: std::sync::Mutex::new(server) })
     }
 
     /// This node's user id.
@@ -288,6 +308,7 @@ impl Net {
                 let banned = client::status(&s, project).await.map(|a| a.standing == Standing::Banned).unwrap_or(false);
                 shared.write(|l| l.left(project));
                 shared.drop_view(project);
+                shared.drop_chat(project);
                 Ok(if banned { Standing::Banned } else { Standing::Out })
             }
             Err(e) => Err(e.into()),
@@ -329,20 +350,20 @@ impl Net {
     /// Say yes to a question about your audio: signed here and, for a joined project, handed to
     /// the host. Returns the grant.
     pub async fn grant(&self, shared: &Shared, q: &ConsentRequest, how: Duration, all_streams: bool, now: i64) -> Result<ConsentGrant, JoinError> {
-        let g = shared.write(|l| l.sign_grant(q, how, all_streams, now))?;
+        let (g, entry) = shared.write(|l| l.sign_grant(q, how, all_streams, now))?;
         if shared.read(|l| l.hosted(&q.project).is_none()) {
             let s = self.session(shared, &Self::host_of(shared, &q.project)?).await?;
-            client::grant(&s, g.clone()).await?;
+            client::grant(&s, g.clone(), entry).await?;
         }
         Ok(g)
     }
 
     /// Take back a grant you gave.
     pub async fn revoke(&self, shared: &Shared, g: &ConsentGrant, now: i64) -> Result<(), JoinError> {
-        let r = shared.write(|l| l.sign_revocation(g, now))?;
+        let (r, entry) = shared.write(|l| l.sign_revocation(g, now))?;
         if shared.read(|l| l.hosted(&g.project).is_none()) {
             let s = self.session(shared, &Self::host_of(shared, &g.project)?).await?;
-            client::revoke(&s, r).await?;
+            client::revoke(&s, r, entry).await?;
         }
         Ok(())
     }
@@ -356,6 +377,55 @@ impl Net {
         }
         let s = self.session(shared, &Self::host_of(shared, &q.project)?).await?;
         Ok(client::decline(&s, q.clone()).await?)
+    }
+
+    /// Post `text` to a project's chat; `@word` mentions resolve against its people.
+    pub async fn say(&self, shared: &Shared, project: &ProjectId, text: &str, now: i64) -> Result<(), JoinError> {
+        if shared.read(|l| l.hosted(project).is_some()) {
+            shared.write(|l| l.say_own(project, text, now))?;
+            return Ok(());
+        }
+        let people: Vec<UserId> = shared.view(project).map(|v| v.people.iter().map(|p| p.user.clone()).collect()).unwrap_or_default();
+        let s = self.session(shared, &Self::host_of(shared, project)?).await?;
+        client::say(&s, &self.key, project, text, mentions_in(text, &people), now).await?;
+        Ok(())
+    }
+
+    /// Add or take back a reaction.
+    pub async fn react(&self, shared: &Shared, project: &ProjectId, msg: &RecordId, reaction: &str, on: bool, now: i64) -> Result<(), JoinError> {
+        if shared.read(|l| l.hosted(project).is_some()) {
+            let me = self.me();
+            shared.write(|l| l.react(project, &me, msg, reaction, on, now))?;
+            return Ok(());
+        }
+        let s = self.session(shared, &Self::host_of(shared, project)?).await?;
+        client::react(&s, project, msg, reaction, on).await?;
+        Ok(())
+    }
+
+    /// Delete a message.
+    pub async fn unsay(&self, shared: &Shared, project: &ProjectId, msg: &RecordId, now: i64) -> Result<(), JoinError> {
+        if shared.read(|l| l.hosted(project).is_some()) {
+            let me = self.me();
+            shared.write(|l| l.unsay(project, &me, msg, now))?;
+            return Ok(());
+        }
+        let s = self.session(shared, &Self::host_of(shared, project)?).await?;
+        client::unsay(&s, project, msg).await?;
+        Ok(())
+    }
+
+    /// Pull a joined project's chat changes from its host. Returns the new or changed messages.
+    pub async fn pull_chat(&self, shared: &Shared, project: &ProjectId) -> Result<Vec<ChatItem>, JoinError> {
+        let since = shared.chat(project).0;
+        let s = self.session(shared, &Self::host_of(shared, project)?).await?;
+        let page = client::chat(&s, project, since).await?;
+        Ok(shared.merge_chat(project, page))
+    }
+
+    /// A project's chat, every message: from the library if you host it, else as last pulled.
+    pub fn chat(shared: &Shared, project: &ProjectId) -> Vec<ChatItem> {
+        if shared.read(|l| l.hosted(project).is_some()) { shared.read(|l| l.chat_items(project)) } else { shared.chat(project).1 }
     }
 
     /// The last view of a joined project (for the window).

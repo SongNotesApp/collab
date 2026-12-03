@@ -115,7 +115,7 @@ async fn overrides_consent_and_the_why() {
     assert_eq!(ov.grants, vec![always.clone()]);
 
     // someone else replaying her grant or revoking it is refused
-    let err = client::grant(&s, always.clone()).await.unwrap_err();
+    let err = client::grant(&s, always.clone(), None).await.unwrap_err();
     assert!(err.to_string().contains("not-owner"), "{err}");
 
     // vocals: once, used up by the take
@@ -170,4 +170,9 @@ async fn overrides_consent_and_the_why() {
     let lines: Vec<String> =
         host.shared.view_for(&pid, &me, now_ms()).unwrap().audit.iter().map(|e| weirdnet_songnotes::service::audit_line(e, name)).collect();
     assert!(lines.iter().any(|l| l.contains("PROJECT_EDIT") || l.contains("project.edit")), "{lines:?}");
+    // grants signed on her node are in the audit as hers
+    assert!(lines.iter().any(|l| l == "Ana let Eng stream.record"), "{lines:?}");
+    let hv = host.shared.view_for(&pid, &me, now_ms()).unwrap();
+    assert!(hv.audit_verifies());
+    assert!(hv.audit.iter().any(|e| e.by == ana && matches!(e.kind, weirdnet_collab::AuditKind::ConsentRevoked { .. })), "and so is her revocation");
 }
