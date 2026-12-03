@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use weirdnet_collab::{Approval, Ctx, Explained, InviteSpec, InviteState, Permission, Project, ProjectId, RecordId, Redeemed, RoleId};
-use weirdnet_songnotes::{AnyLink, DeepLink, JoinLink, Keypair, Panel, UserId, roles};
+use weirdnet_songnotes::{AnyLink, DeepLink, Here, JoinLink, Keypair, Panel, Person, ProjectView, UserId, roles};
 
 /// One project in the list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,18 +34,7 @@ pub enum Opened {
     UnknownProject(DeepLink),
 }
 
-/// Where someone stands in a project you host.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Standing {
-    /// A member with this role.
-    Member(RoleId),
-    /// Waiting for you.
-    Pending,
-    /// Not in: never asked, turned away, kicked or the link was revoked.
-    Out,
-    /// Banned.
-    Banned,
-}
+pub use weirdnet_songnotes::Standing;
 
 /// Why a library call failed.
 #[derive(Debug, thiserror::Error)]
@@ -94,6 +83,8 @@ struct Saved {
     hosted: BTreeMap<ProjectId, Project>,
     #[serde(default)]
     requests: BTreeMap<ProjectId, Request>,
+    #[serde(default)]
+    addrs: BTreeMap<UserId, Vec<String>>,
 }
 
 /// The app's projects.
@@ -269,6 +260,76 @@ impl Library {
         } else {
             Standing::Out
         })
+    }
+
+    /// The view of a project you host that `who` may see, with `apps` saying which apps each
+    /// person is in. Members only.
+    pub fn view_for(&self, id: &ProjectId, who: &UserId, apps: impl Fn(&UserId) -> Vec<Here>, now: i64) -> Result<ProjectView, LibError> {
+        let p = self.saved.hosted.get(id).ok_or(LibError::UnknownProject)?;
+        let standing = self.status_of(id, who)?;
+        if !matches!(standing, Standing::Member(_)) {
+            return Err(LibError::Collab(weirdnet_collab::Error::NotMember));
+        }
+        let host = p.host().clone();
+        let mut people: Vec<Person> = p.members().map(|m| Person { user: m.user.clone(), role: m.role.clone(), apps: apps(&m.user) }).collect();
+        people.sort_by_key(|x| (x.user != host, x.user.to_string()));
+        let title = self.saved.entries.get(id).map(|e| e.title.clone()).unwrap_or_else(|| id.to_string());
+        let mut audit: Vec<_> = p.audit_for(who).into_iter().cloned().collect();
+        audit.sort_by_key(|e| e.at_ms);
+        Ok(ProjectView { project: id.clone(), title, host, standing, people, audit, at_ms: now })
+    }
+
+    /// The host's answer about a project you joined: your role and its title follow it; if you
+    /// are out or banned the project leaves your list. Returns whether you are still in.
+    pub fn apply_view(&mut self, view: &ProjectView) -> bool {
+        match &view.standing {
+            Standing::Member(role) => {
+                if let Some(e) = self.saved.entries.get_mut(&view.project) {
+                    e.role = role.clone();
+                    e.title = view.title.clone();
+                }
+                true
+            }
+            _ => {
+                self.left(&view.project);
+                false
+            }
+        }
+    }
+
+    /// You are no longer in a project you joined: forget it.
+    pub fn left(&mut self, id: &ProjectId) {
+        if !self.saved.hosted.contains_key(id) {
+            self.saved.entries.remove(id);
+        }
+    }
+
+    /// Change someone's role in a project you host.
+    pub fn set_role(&mut self, id: &ProjectId, who: &UserId, role: &str, now: i64) -> Result<(), LibError> {
+        let me = self.me.clone();
+        Ok(self.hosted_mut(id)?.set_role(&me, who, &RoleId::new(role), now)?)
+    }
+
+    /// Remove someone from a project you host; they can come back with a new link.
+    pub fn kick(&mut self, id: &ProjectId, who: &UserId, now: i64) -> Result<(), LibError> {
+        let me = self.me.clone();
+        Ok(self.hosted_mut(id)?.kick(&me, who, now)?)
+    }
+
+    /// Ban someone from a project you host: no link lets them back.
+    pub fn ban(&mut self, id: &ProjectId, who: &UserId, now: i64) -> Result<(), LibError> {
+        let me = self.me.clone();
+        Ok(self.hosted_mut(id)?.ban(&me, who, now)?)
+    }
+
+    /// Remember addresses that reached `user` (from a link), to dial them again later.
+    pub fn remember_addrs(&mut self, user: &UserId, addrs: &[String]) {
+        self.saved.addrs.insert(user.clone(), addrs.to_vec());
+    }
+
+    /// Addresses remembered for `user`.
+    pub fn addrs_of(&self, user: &UserId) -> Vec<String> {
+        self.saved.addrs.get(user).cloned().unwrap_or_default()
     }
 
     /// People waiting for approval in a project you host.

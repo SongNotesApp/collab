@@ -7052,10 +7052,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8007,14 +8007,16 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-songnotes"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc202db0076f7546b6eaf387b05deeba31ad53314f30f8518fee867cd4e6c4e0"
+checksum = "52a177bdbecf66fc22c9e92b0cb8e8b1ac74b993e1642d477ef4670e9477857f"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
  "weirdnet-collab",
  "weirdnet-contacts",
  "weirdnet-net",
+ "weirdnet-service",
 ]
 
 [[package]]

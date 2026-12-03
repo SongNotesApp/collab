@@ -1,68 +1,28 @@
-//! Joining over the network: the host serves `/songnotes/collab`, a guest asks it to redeem a
-//! link and later asks where they stand. The caller is always the peer the transport proved, so
-//! nobody can join or ask on someone else's behalf.
+//! The host side of the `/songnotes/collab` protocol (defined in [`weirdnet_songnotes::service`])
+//! and this app as a client of other hosts. A guest asks a host to redeem a link, asks where it
+//! stands, reads the project view (people, presence, audit) and says which app it is in. The
+//! caller is always the peer the transport proved, so nobody acts on someone else's behalf.
 use crate::library::{LibError, Standing};
 use crate::shared::Shared;
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use weirdnet_collab::{InviteError, ProjectId};
 use weirdnet_net::{Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
-use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, ProtocolId, Service, ServiceError, SessionOptions};
-use weirdnet_songnotes::{JoinLink, UserId};
-
-/// The protocol id.
-pub const PROTOCOL: &str = "/songnotes/collab";
-/// The protocol version.
-pub const VERSION: u32 = 1;
-
-/// The protocol id as a [`ProtocolId`].
-pub fn protocol() -> ProtocolId {
-    ProtocolId::new(PROTOCOL, VERSION).expect("a valid protocol id")
-}
-
-/// A request to a host.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Req {
-    /// Redeem this link (its text).
-    Join {
-        /// The link.
-        link: String,
-    },
-    /// Where do I stand in this project?
-    Status {
-        /// The project.
-        project: ProjectId,
-    },
-}
-
-/// The host's answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Answer {
-    /// The project.
-    pub project: ProjectId,
-    /// Its title; only told to members and people waiting.
-    pub title: Option<String>,
-    /// Where the caller stands.
-    pub standing: Standing,
-}
-
-/// The response.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Resp {
-    /// The answer.
-    Answer(Answer),
-}
+use weirdnet_service::{Access, Admitted, Authorize, Caller, Client, Service, ServiceError, SessionOptions};
+use weirdnet_songnotes::service::client;
+pub use weirdnet_songnotes::service::{Answer, PROTOCOL, Req, Resp, VERSION, protocol};
+use weirdnet_songnotes::{Activity, JoinLink, ProjectView, UserId};
 
 fn app(code: &str) -> ServiceError {
     ServiceError::App { code: code.into(), message: code.into() }
 }
 
-/// The error code for a refused join.
+/// The error code for a refused request.
 pub fn code_for(e: &LibError) -> &'static str {
     use weirdnet_collab::Error as C;
     match e {
         LibError::UnknownProject | LibError::NotHost => "unknown-project",
+        LibError::Collab(C::NotMember) => "not-member",
         LibError::Collab(C::Invite(i)) => match i {
             InviteError::Unknown => "unknown-invite",
             InviteError::BadSignature => "bad-invite",
@@ -92,19 +52,32 @@ impl HostService {
     }
 
     /// Handle one request from `who`, at `now`.
-    pub fn handle(&self, who: &UserId, request: Req, now: i64) -> Result<Answer, ServiceError> {
+    pub fn handle(&self, who: &UserId, request: Req, now: i64) -> Result<Resp, ServiceError> {
+        let fail = |e: LibError| app(code_for(&e));
         match request {
             Req::Join { link } => {
                 let link: JoinLink = link.parse().map_err(|_| app("bad-link"))?;
-                let r = self.0.write(|lib| lib.handle_join(&link, who, now));
-                match r {
+                match self.0.write(|lib| lib.handle_join(&link, who, now)) {
                     Ok(_) | Err(LibError::Collab(weirdnet_collab::Error::Invite(InviteError::AlreadyMember | InviteError::AlreadyPending))) => {
-                        self.answer(&link.project, who).map_err(|e| app(code_for(&e)))
+                        self.answer(&link.project, who).map(Resp::Answer).map_err(fail)
                     }
-                    Err(e) => Err(app(code_for(&e))),
+                    Err(e) => Err(fail(e)),
                 }
             }
-            Req::Status { project } => self.answer(&project, who).map_err(|e| app(code_for(&e))),
+            Req::Status { project } => self.answer(&project, who).map(Resp::Answer).map_err(fail),
+            Req::Sync { project } => self.0.view_for(&project, who, now).map(|v| Resp::View(Box::new(v))).map_err(fail),
+            Req::Here { project, app: name, activity } => {
+                match self.0.read(|l| l.status_of(&project, who)) {
+                    Ok(Standing::Member(_)) => {}
+                    Ok(_) => return Err(app("not-member")),
+                    Err(e) => return Err(fail(e)),
+                }
+                if name.is_empty() || name.len() > 40 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                    return Err(app("bad-app"));
+                }
+                self.0.note_here(&project, who, &name, activity, now);
+                Ok(Resp::Noted)
+            }
         }
     }
 }
@@ -130,16 +103,18 @@ impl Service for HostService {
         Access::new(match request {
             Req::Join { .. } => "collab.join",
             Req::Status { .. } => "collab.status",
+            Req::Sync { .. } => "collab.sync",
+            Req::Here { .. } => "collab.here",
         })
     }
 
     async fn call(&self, who: Admitted, request: Req) -> Result<Resp, ServiceError> {
         let user = UserId::parse(&who.peer).map_err(|_| app("unknown-peer"))?;
-        self.handle(&user, request, now_ms()).map(Resp::Answer)
+        self.handle(&user, request, now_ms())
     }
 }
 
-/// Why a join from this side failed.
+/// Why a call to a host failed.
 #[derive(Debug, thiserror::Error)]
 pub enum JoinError {
     /// The link does not name a host.
@@ -148,8 +123,8 @@ pub enum JoinError {
     /// It is your own project.
     #[error("that is your own project")]
     OwnProject,
-    /// You have no request for that project.
-    #[error("no join request for that project")]
+    /// You have no request for, or membership in, that project.
+    #[error("no join request or membership for that project")]
     NoRequest,
     /// The host refused, with a code such as `expired` or `revoked`.
     #[error("the host said: {0}")]
@@ -220,10 +195,10 @@ impl Net {
         }
     }
 
-    async fn ask(&self, host: &UserId, req: Req) -> Result<Answer, JoinError> {
-        let session = self.client.session::<Req, Resp>(host.as_str(), &protocol()).await?;
-        let Resp::Answer(a) = session.call(&req).await?;
-        Ok(a)
+    async fn session(&self, shared: &Shared, host: &UserId) -> Result<weirdnet_service::Session<Req, Resp>, JoinError> {
+        let addrs = shared.read(|l| l.addrs_of(host));
+        self.hint(host, &addrs);
+        Ok(client::open(&self.client, host).await?)
     }
 
     /// Ask the link's host to let you in. A member is remembered at once; someone waiting is
@@ -233,8 +208,11 @@ impl Net {
         if host == shared.read(|l| l.me()) || shared.read(|l| l.hosted(&link.project).is_some()) {
             return Err(JoinError::OwnProject);
         }
-        self.hint(&host, &link.addrs);
-        let a = self.ask(&host, Req::Join { link: link.to_string() }).await?;
+        if !link.addrs.is_empty() {
+            shared.write(|l| l.remember_addrs(&host, &link.addrs));
+        }
+        let s = self.session(shared, &host).await?;
+        let a = client::join(&s, &link.to_string()).await?;
         shared.write(|lib| -> Result<(), LibError> {
             match &a.standing {
                 Standing::Member(role) => lib.joined(&a.project, a.title.as_deref().unwrap_or(a.project.as_str()), &host, role, now),
@@ -250,10 +228,8 @@ impl Net {
     /// Turned away or banned: the request is dropped.
     pub async fn refresh(&self, shared: &Shared, project: &ProjectId, now: i64) -> Result<Standing, JoinError> {
         let req = shared.read(|l| l.requests().into_iter().find(|r| &r.project == project).cloned()).ok_or(JoinError::NoRequest)?;
-        if let Ok(link) = req.link.parse::<JoinLink>() {
-            self.hint(&req.host, &link.addrs);
-        }
-        let a = self.ask(&req.host, Req::Status { project: project.clone() }).await?;
+        let s = self.session(shared, &req.host).await?;
+        let a = client::status(&s, project).await?;
         shared.write(|lib| match &a.standing {
             Standing::Member(role) => {
                 let title = a.title.clone().or(req.title.clone()).unwrap_or_else(|| project.to_string());
@@ -265,5 +241,43 @@ impl Net {
             }
         });
         Ok(a.standing)
+    }
+
+    /// Read a joined project from its host: your role and its title follow the host, the view is
+    /// kept for the window, and if you are out the project leaves your list. Call every
+    /// [`weirdnet_songnotes::service::RE_AUTH_MS`].
+    pub async fn sync(&self, shared: &Shared, project: &ProjectId) -> Result<Standing, JoinError> {
+        let host = shared.read(|l| l.entry(project).map(|e| e.host.clone())).ok_or(JoinError::NoRequest)?;
+        let s = self.session(shared, &host).await?;
+        match client::sync(&s, project).await {
+            Ok(view) => {
+                let standing = view.standing.clone();
+                if shared.write(|l| l.apply_view(&view)) {
+                    shared.set_view(view);
+                } else {
+                    shared.drop_view(project);
+                }
+                Ok(standing)
+            }
+            Err(ServiceError::App { code, .. }) if code == "not-member" || code == "unknown-project" => {
+                let banned = client::status(&s, project).await.map(|a| a.standing == Standing::Banned).unwrap_or(false);
+                shared.write(|l| l.left(project));
+                shared.drop_view(project);
+                Ok(if banned { Standing::Banned } else { Standing::Out })
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Tell a joined project's host that you are in `app`.
+    pub async fn here(&self, shared: &Shared, project: &ProjectId, app: &str, activity: Activity) -> Result<(), JoinError> {
+        let host = shared.read(|l| l.entry(project).map(|e| e.host.clone())).ok_or(JoinError::NoRequest)?;
+        let s = self.session(shared, &host).await?;
+        Ok(client::here(&s, project, app, activity).await?)
+    }
+
+    /// The last view of a joined project (for the window).
+    pub fn view(shared: &Shared, project: &ProjectId) -> Option<ProjectView> {
+        shared.view(project)
     }
 }
