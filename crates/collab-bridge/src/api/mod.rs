@@ -352,11 +352,16 @@ pub fn screen() -> Result<Screen, String> {
 #[frb(sync)]
 pub fn screen_if_changed() -> Result<Option<Screen>, String> {
     let now = host::driver()?.screen();
+    // the send counter moves every round while the mic is open, and nothing draws it
+    let mut key = now.clone();
+    if let Some(p) = key.project.as_mut() {
+        p.talk.sent = 0;
+    }
     let mut last = host::last_screen().lock().map_err(|_| "screen lock".to_string())?;
-    if last.as_ref() == Some(&now) {
+    if last.as_ref() == Some(&key) {
         return Ok(None);
     }
-    *last = Some(now.clone());
+    *last = Some(key);
     Ok(Some(screen_of(now)))
 }
 

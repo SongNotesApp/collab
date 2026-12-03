@@ -6,8 +6,10 @@ ad() { "$ADB" -s "$SERIAL" "$@"; }
 
 # Prints one line per labelled node: label|x|y (label is text or content-desc, newlines as " / ").
 ui_nodes() {
-  ad shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  ad shell cat /sdcard/ui.xml | perl -ne '
+  # a dump fails ("could not get idle state") while the app keeps redrawing; never read an old one
+  ad shell rm -f /sdcard/ui.xml
+  ad shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -v "dumped to" >&2
+  ad shell cat /sdcard/ui.xml 2>/dev/null | perl -ne| perl -ne '
     while (/<node ([^>]*)>/g) {
       my $a = $1;
       my ($t) = $a =~ / text="([^"]*)"/; my ($d) = $a =~ /content-desc="([^"]*)"/;
@@ -43,6 +45,7 @@ ui_shot() { ad exec-out screencap -p > "${SHOTS:-.}/$1.png"; }
 
 # ui_field N: taps the Nth (1-based) text field on screen.
 ui_field() {
+  ad shell rm -f /sdcard/ui.xml
   ad shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   local xy; xy=$(ad shell cat /sdcard/ui.xml | perl -ne '
     while (/<node ([^>]*)>/g) { my $a = $1; next unless $a =~ /class="android.widget.EditText"/;
