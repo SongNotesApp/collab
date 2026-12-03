@@ -130,6 +130,11 @@ impl Library {
         Library { me, saved: Saved::default() }
     }
 
+    /// Your key.
+    pub fn key(&self) -> &Keypair {
+        &self.me
+    }
+
     /// Your user id.
     pub fn me(&self) -> UserId {
         UserId::of_keypair(&self.me)

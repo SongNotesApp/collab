@@ -1122,6 +1122,7 @@ dependencies = [
  "weirdnet-collab",
  "weirdnet-contacts",
  "weirdnet-net",
+ "weirdnet-presence",
  "weirdnet-service",
  "weirdnet-songnotes",
 ]
@@ -7987,6 +7988,18 @@ dependencies = [
  "uuid",
  "weirdnet-keys",
  "zeroize",
+]
+
+[[package]]
+name = "weirdnet-presence"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffdee21f0b9257d8aecc22c9e0e4530869b5ff648c585f4e419f0f67f9f3a7f2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "weirdnet-net",
+ "weirdnet-service",
 ]
 
 [[package]]

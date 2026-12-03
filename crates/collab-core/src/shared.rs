@@ -2,10 +2,12 @@
 //! goes up on every change so the window can redraw and the app can save. It also keeps what is
 //! not saved: who is in which app (on the host) and the last view of each joined project.
 use crate::library::Library;
+use crate::social::Online;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 use weirdnet_collab::ChatItem;
+use weirdnet_contacts::Contacts;
 use weirdnet_songnotes::service::{ChatPage, PRESENCE_TTL_MS};
 use weirdnet_songnotes::{Activity, Here, ProjectId, ProjectView, UserId};
 
@@ -18,6 +20,8 @@ pub struct Shared {
     here: Mutex<Presence>,
     views: Mutex<BTreeMap<ProjectId, ProjectView>>,
     chats: Mutex<BTreeMap<ProjectId, (u64, Vec<ChatItem>)>>,
+    contacts: Arc<Contacts>,
+    online: Mutex<Vec<Online>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -27,7 +31,54 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Shared {
     /// Share `lib`.
     pub fn new(lib: Library) -> Self {
-        Shared { lib: Mutex::new(lib), rev: watch::channel(0).0, here: Mutex::default(), views: Mutex::default(), chats: Mutex::default() }
+        let contacts = Arc::new(Contacts::new(lib.key().clone()));
+        Self::with_contacts(lib, contacts)
+    }
+
+    /// Share `lib` and a contact book (see [`crate::social::load_contacts`]).
+    pub fn with_contacts(lib: Library, contacts: Arc<Contacts>) -> Self {
+        Shared {
+            lib: Mutex::new(lib),
+            rev: watch::channel(0).0,
+            here: Mutex::default(),
+            views: Mutex::default(),
+            chats: Mutex::default(),
+            contacts,
+            online: Mutex::default(),
+        }
+    }
+
+    /// The contact book and direct messages.
+    pub fn contacts(&self) -> &Arc<Contacts> {
+        &self.contacts
+    }
+
+    /// Who the presence directory said is online, at the last look.
+    pub fn online(&self) -> Vec<Online> {
+        lock(&self.online).clone()
+    }
+
+    /// Keep the directory's list.
+    pub fn set_online(&self, v: Vec<Online>) {
+        let mut o = lock(&self.online);
+        if *o != v {
+            *o = v;
+            drop(o);
+            self.bump();
+        }
+    }
+
+    /// Something in the contacts changed: redraw and save.
+    pub fn touch(&self) {
+        self.bump();
+    }
+
+    /// Ban `user` from a project you host. The ban also goes on the contact book, so a banned
+    /// identity's messages and invites are refused too.
+    pub fn ban(&self, project: &ProjectId, user: &UserId, now: i64) -> Result<(), crate::LibError> {
+        self.write(|l| l.ban(project, user, now))?;
+        self.contacts.ban(user);
+        Ok(())
     }
 
     /// Read the library.

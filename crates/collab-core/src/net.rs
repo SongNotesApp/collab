@@ -200,10 +200,10 @@ impl Handler<String, String> for NoRequests {
 
 /// This app on the network: a node, the host service and a client for asking other hosts.
 pub struct Net {
-    node: Arc<Node<String, String>>,
-    dialer: Arc<NetDialer<String, String>>,
-    client: Client,
-    key: Keypair,
+    pub(crate) node: Arc<Node<String, String>>,
+    pub(crate) dialer: Arc<NetDialer<String, String>>,
+    pub(crate) client: Client,
+    pub(crate) key: Keypair,
     // behind a lock only so `Net` is `Sync` and can be shared with tasks; never locked
     _server: std::sync::Mutex<Server>,
 }
@@ -213,7 +213,13 @@ impl Net {
     pub fn start(key: Keypair, cfg: NodeConfig, shared: Arc<Shared>) -> Result<Net, String> {
         let node = Arc::new(Node::start(&WEIRDNET, key.clone(), cfg, Arc::new(NoRequests)).map_err(|e| e.to_string())?);
         let server = Server::builder(&node)
-            .service(&protocol(), Arc::new(HostService(shared)), Arc::new(authorizer()), SessionOptions::default())
+            .service(&protocol(), Arc::new(HostService(shared.clone())), Arc::new(authorizer()), SessionOptions::default())
+            .service(
+                &weirdnet_contacts::service::protocol(),
+                Arc::new(weirdnet_contacts::service::ContactsService(shared.contacts().clone())),
+                Arc::new(weirdnet_contacts::service::authorizer(shared.contacts().clone())),
+                SessionOptions::default(),
+            )
             .start()
             .map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
@@ -240,7 +246,7 @@ impl Net {
         }
     }
 
-    async fn session(&self, shared: &Shared, host: &UserId) -> Result<weirdnet_service::Session<Req, Resp>, JoinError> {
+    pub(crate) async fn session(&self, shared: &Shared, host: &UserId) -> Result<weirdnet_service::Session<Req, Resp>, JoinError> {
         let addrs = shared.read(|l| l.addrs_of(host));
         self.hint(host, &addrs);
         Ok(client::open(&self.client, host).await?)
@@ -322,7 +328,7 @@ impl Net {
         Ok(client::here(&s, project, app, activity).await?)
     }
 
-    fn host_of(shared: &Shared, project: &ProjectId) -> Result<UserId, JoinError> {
+    pub(crate) fn host_of(shared: &Shared, project: &ProjectId) -> Result<UserId, JoinError> {
         shared.read(|l| l.entry(project).map(|e| e.host.clone())).ok_or(JoinError::NoRequest)
     }
 
