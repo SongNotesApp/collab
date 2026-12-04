@@ -20,7 +20,7 @@ talk_after() { tail -n +"$2" "$1" | grep "^talk: " | tail -1; }
 hears() { for _ in $(seq "${3:-80}"); do tail -n +"$2" "$1" | grep "^talk: " | grep -Eq "level 0\.([1-9]|0[0-9]*[1-9]{2})"; [ $? = 0 ] && return 0; sleep 0.1; done; return 1; }
 silent_since() { ! tail -n +"$2" "$1" | grep "^talk: " | tail -2 | grep -Eq "level 0\.[1-9]"; }
 mark() { wc -l <"$1"; }
-openbox >"$out/wm.log" 2>&1 & wm=$!
+openbox --config-file "$(dirname "$0")/openbox-rc.xml" >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 run() {
   local name=$1; shift

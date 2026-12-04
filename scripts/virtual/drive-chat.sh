@@ -10,7 +10,7 @@ say() { echo "## $*" | tee -a "$report"; }
 check() { local d=$1; shift; if "$@"; then say "PASS $d"; else say "FAIL $d"; fail=1; fi; }
 waitfor() { for _ in $(seq "${3:-100}"); do grep -q -- "$2" "$1" && return 0; sleep 0.1; done; return 1; }
 shot() { import -window root "$out/$1.png" 2>/dev/null && echo "## screenshot $1.png (virtual display)" >>"$report"; }
-openbox >"$out/wm.log" 2>&1 & wm=$!
+openbox --config-file "$(dirname "$0")/openbox-rc.xml" >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 run() {
   local name=$1; shift

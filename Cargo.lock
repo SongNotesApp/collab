@@ -1273,6 +1273,7 @@ dependencies = [
  "weirdnet-net",
  "weirdnet-presence",
  "weirdnet-songnotes",
+ "x11rb",
 ]
 
 [[package]]

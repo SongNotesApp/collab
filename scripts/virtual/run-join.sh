@@ -1,6 +1,6 @@
 #!/bin/bash
 # The C2 check in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
-# WAYLAND_DISPLAY, openbox as the window manager. Two collab windows on loopback: the host creates a project and a link, the guest
+# WAYLAND_DISPLAY, openbox as the window manager (scripts/virtual/openbox-rc.xml, no window frames). Two collab windows on loopback: the host creates a project and a link, the guest
 # opens the link and asks to join, the host lets them in, the guest sees the project.
 # Usage: scripts/virtual/run-join.sh OUT_DIR    (CARGO_TARGET_DIR must hold the debug build: cargo build -p collab-desktop)
 set -euo pipefail

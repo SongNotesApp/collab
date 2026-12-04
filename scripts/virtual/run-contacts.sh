@@ -1,6 +1,6 @@
 #!/bin/bash
 # The C4b contacts check in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
-# WAYLAND_DISPLAY, openbox as the window manager. Ana and Bob add each other by contact link, write, see presence and who is online
+# WAYLAND_DISPLAY, openbox as the window manager (scripts/virtual/openbox-rc.xml, no window frames). Ana and Bob add each other by contact link, write, see presence and who is online
 # in a loopback presence directory; Ana invites Bob to a project from the conversation and he joins from the card.
 # Usage: scripts/virtual/run-contacts.sh OUT_DIR
 #   (CARGO_TARGET_DIR must hold the debug build: cargo build -p collab-desktop && cargo build -p collab-core --example presence_directory)

@@ -207,6 +207,7 @@ impl Collab {
     /// The poll: save and redraw when the library changes; every few seconds ask hosts about
     /// waiting requests.
     pub fn start(&mut self, cx: &mut Context<Self>) {
+        crate::x11_chromeless::apply();
         cx.spawn(async move |this, cx| {
             let mut n = 0u32;
             loop {
@@ -214,6 +215,9 @@ impl Collab {
                 n = n.wrapping_add(1);
                 let alive = this
                     .update(cx, |this, cx| {
+                        if n == 1 {
+                            crate::x11_chromeless::apply();
+                        }
                         let rev = this.shared.revision();
                         if rev != this.seen_rev {
                             this.seen_rev = rev;
@@ -1463,7 +1467,7 @@ impl Render for Collab {
                 self.project(cx).into_any_element()
             }))
             .child(div().flex_none().px_3().py_1().text_sm().text_color(rgb(DIM)).child(self.message.clone().unwrap_or_default()));
-        if !window.is_maximized() && matches!(window.window_decorations(), Decorations::Client { .. }) {
+        if !window.is_maximized() {
             for e in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right, Edge::TopLeft, Edge::TopRight, Edge::BottomLeft, Edge::BottomRight] {
                 root = root.child(self.edge(e, cx));
             }

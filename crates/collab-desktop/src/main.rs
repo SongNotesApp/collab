@@ -14,6 +14,7 @@
 //! (a WAV in a loop) or unset (the default capture device, on the `COLLAB_AUDIO` host).
 
 mod app;
+mod x11_chromeless;
 
 use collab_core::{Identity, Library, Net, Shared};
 use collab_desktop::{paths, window::tiling_detected};

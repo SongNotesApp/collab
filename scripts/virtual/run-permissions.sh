@@ -1,6 +1,6 @@
 #!/bin/bash
 # The C4 check in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
-# WAYLAND_DISPLAY, openbox as the window manager. A host window, a guest window (the audio's owner) and a stand-in stage app
+# WAYLAND_DISPLAY, openbox as the window manager (scripts/virtual/openbox-rc.xml, no window frames). A host window, a guest window (the audio's owner) and a stand-in stage app
 # (examples/stage.rs, SDK client only) on loopback: the host sets a project-level override for the stage app, the guest answers
 # its consent question and takes the grant back, and the host's "?" names the rule that decided.
 # Usage: scripts/virtual/run-permissions.sh OUT_DIR

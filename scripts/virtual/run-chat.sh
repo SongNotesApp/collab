@@ -1,6 +1,6 @@
 #!/bin/bash
 # The C4b chat check in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
-# WAYLAND_DISPLAY, openbox as the window manager. A host and a guest window on loopback chat: a mention notifies the guest, the guest
+# WAYLAND_DISPLAY, openbox as the window manager (scripts/virtual/openbox-rc.xml, no window frames). A host and a guest window on loopback chat: a mention notifies the guest, the guest
 # answers, the host reacts and deletes.
 # Usage: scripts/virtual/run-chat.sh OUT_DIR
 #   (CARGO_TARGET_DIR must hold the debug build: cargo build -p collab-desktop)
