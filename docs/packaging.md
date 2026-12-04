@@ -23,6 +23,12 @@ key when `SONGNOTES_ANDROID_KEYSTORE`, `SONGNOTES_ANDROID_KEYSTORE_PASSWORD`, `S
 `SONGNOTES_ANDROID_KEY_PASSWORD` are set (or `app/android/key.properties` exists; both are git-ignored); otherwise the files are named
 `-debug-signed` and only good for local installs. See [android.md](android.md) for the build and the phone check.
 
+## Windows and macOS
+
+Built natively on GitHub-hosted runners by the Release workflow (`.github/workflows/release.yml`, on `v*` tags): `scripts/dist-windows.ps1` (`windows-2022`) makes `collab-VERSION-x86_64-pc-windows-msvc.zip` and the standalone `.exe`; `scripts/dist-macos.sh` (`macos-15`, Apple Silicon only) makes `collab-VERSION-aarch64-apple-darwin.zip`, `.dmg` and `.tar.gz` with an app bundle. Each job runs the binary with `--version` and checks that no runner path is in it. Download the artifacts into `dist/` (`gh run download RUN -D dist/`, then flatten) before `run github`.
+
+Signing: the Windows exe and the macOS app are not Authenticode or Developer ID signed. Signing needs a Windows code-signing certificate (`WINDOWS_SIGN_PFX` and `WINDOWS_SIGN_PASSWORD` for `scripts/dist-windows.ps1`) and, for macOS, an Apple Developer ID Application certificate in the keychain (`MACOS_SIGN_IDENTITY` for `scripts/dist-macos.sh`) plus App Store Connect API credentials for notarization (`xcrun notarytool`). Without them the macOS app is ad-hoc signed and the Windows exe is unsigned. No WiX installer is made (Windows ships a zip and a standalone exe).
+
 ## Release
 
 ```sh

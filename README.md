@@ -13,6 +13,8 @@ Download from the [latest release](https://github.com/SongNotesApp/collab/releas
 - **Arch:** `songnotes-collab-bin` from [TAUR](https://pkg.taur.weirdbrains.com): `yay --aururl https://pkg.taur.weirdbrains.com --aurrpcurl 'https://pkg.taur.weirdbrains.com/rpc?' -S songnotes-collab-bin`, or `sudo pacman -U songnotes-collab-VERSION-1-x86_64.pkg.tar.zst`
 - **Nix:** `nix run github:SongNotesApp/collab`
 - **Any Linux, no root:** unpack `collab-VERSION-x86_64-unknown-linux-gnu.tar.gz` and run `./install.sh` (installs under `~/.local`; `./install.sh --uninstall` removes it).
+- **Windows (x86_64):** unzip `collab-VERSION-x86_64-pc-windows-msvc.zip` and run `songnotes-collab.exe`, or download the standalone `.exe`. The exe is not code-signed, so SmartScreen asks the first time (More info, Run anyway).
+- **macOS (Apple Silicon):** open `collab-VERSION-aarch64-apple-darwin.dmg` and drag the app to Applications (the zip and tar.gz hold the same app). The app is not notarized, so the first time use right-click, Open.
 
 Each Linux package comes in two forms: `songnotes-collab` (with the desktop entry and icons) and `songnotes-collab-standalone` (the binary only). The binary is `songnotes-collab`.
 

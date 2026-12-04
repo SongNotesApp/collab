@@ -13,6 +13,8 @@
 //! (the default device) for what you hear; `COLLAB_MIC` is `off`, `tone` (a test voice), `file:PATH`
 //! (a WAV in a loop) or unset (the default capture device, on the `COLLAB_AUDIO` host).
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod x11_chromeless;
 
