@@ -8,9 +8,9 @@ use collab_desktop::text::{chip_word, chunks, grant_line, link_line, link_live, 
 use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Tab, Ui, VIEWER_LINK};
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, Decorations, Div, ElementId, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, anchored,
-    deferred, div, img, point, prelude::*, px, rgb,
+    App, ClipboardItem, Context, CursorStyle, Div, ElementId, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, anchored, deferred, div,
+    img, point, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
