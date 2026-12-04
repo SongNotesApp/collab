@@ -2,6 +2,10 @@
 
 The control app for [SongNotes](https://songnotes.weirdbrains.com) collaboration, by [Weird Brains](https://weirdbrains.com): projects, sessions, share links, people, roles and permissions, consent, contacts and messages, and talkback. A GPUI desktop app for Linux and a Flutter phone app for Android.
 
+![SongNotes collab](docs/screenshots/03-host-sees-answer.png)
+
+More screenshots (taken in a virtual display with demo data) are in [docs/screenshots](docs/screenshots).
+
 Homepage: <https://songnotes.weirdbrains.com>
 
 ## Install
