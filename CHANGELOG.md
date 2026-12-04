@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- The SongNotes theme, on the desktop and the phone. Colours come from the shared tokens (`vendor/songnotes-theme`, an identical copy of the drum machine's `songnotes-theme` crate with its contrast tests; the phone reads the generated `app/lib/theme/tokens.dart` and `theme.dart`, all written by the drum machine's `scripts/theme/sync.sh`): near-black ink, cobalt for what is on, a dark jade for yes (Let in, Always) and a dark magenta for no, jade for mentions and talking, magenta for a failed delivery. The QR code stays black on white. Nothing moved and nothing behaves differently. A logo slot, `branding/icon.svg` (a working loop-ring-and-note logo until Michael picks one), is drawn in the desktop title bar and rendered into the Android launcher icons by `scripts/branding/apply-icon.sh`.
+
 - Every shown value you can change is editable (B). A person's talkback volume is typed as a percentage beside its slider, on the desktop (next to −, + and a new 0 to 200% slider) and on the phone; a typed value outside 0 to 200% is held to the edge and the status line says so. A person's role is picked from a list instead of one button per role, on both. `collab_core::text::{typed_volume, volume_percent, assignable_roles, MAX_VOLUME}` and `Driver::type_volume` hold the rules; the bridge exposes `type_volume` and `assignable_roles`.
 
 - The session transport and who may listen (CA, weirdnet-songnotes 0.11).

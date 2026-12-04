@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/collab-core", "crates/collab-desktop", "crates/collab-bridge"]
+members = ["crates/collab-core", "crates/collab-desktop", "crates/collab-bridge", "vendor/songnotes-theme"]
 
 [workspace.package]
 version = "0.0.1"
@@ -29,6 +29,7 @@ qrcode = { version = "0.14", default-features = false }
 weirdnet-contacts = "0.1"
 weirdnet-presence = "0.1.1"
 weirdnet-net = "0.8.2"
+songnotes-theme = { path = "vendor/songnotes-theme" }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3f4ffe1e87a073123ae56e22f72f095c4" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3f4ffe1e87a073123ae56e22f72f095c4", features = ["font-kit", "wayland", "x11"] }
 

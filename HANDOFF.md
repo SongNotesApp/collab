@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-03: the SongNotes theme
+
+- `vendor/songnotes-theme` is a copy of the drum machine's `crates/songnotes-theme`, and `app/lib/theme/{tokens,theme}.dart` come from it too (do not edit them here: change the crate there and run its `scripts/theme/sync.sh ../collab`). The crate is a workspace member; its test fails if `app/lib/theme/tokens.dart` is stale.
+- Desktop (`collab-desktop/src/app.rs`): the named colours point at tokens; buttons take `theme::text_on(fill)`; the title bar draws `branding/icon.svg` (GPUI `img`, 18 px). Phone: `app.dart` keeps its names (`bg`, `panel`, `accent`, `ok`, `no`, `dim`) as aliases of tokens and uses `songNotesTheme()`; the remaining literal colours are tokens. The QR code keeps black on white for scanning.
+- Logo slot: `branding/icon.svg` (README there); `scripts/branding/apply-icon.sh` rendered the Android launcher icons. No Linux packages here yet.
+- Checked: fmt, clippy, workspace tests, 14 widget tests; virtual display: `run-join.sh` 18, `run-chat.sh` 12, `run-permissions.sh` 17, `run-contacts.sh` 17 checks, all pass; screenshots in `~/logs/theme/collab-*`. `scripts/android/run-phone.sh` (headless emulator) also passes, including talkback (rtt 108 ms).
+
 ## 2026-12-03: B every shown value editable
 
 - What changed:

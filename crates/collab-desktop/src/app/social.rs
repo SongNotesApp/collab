@@ -412,7 +412,7 @@ impl Collab {
                 .child(div().text_xs().text_color(rgb(DIM)).child(collab_desktop::text::ago(e.msg.sent_ms, now)));
             if mine {
                 head = head.child(
-                    div().text_xs().text_color(rgb(if e.delivery == Delivery::Failed { 0xe08080 } else { DIM })).child(delivery_word(e.delivery)),
+                    div().text_xs().text_color(rgb(if e.delivery == Delivery::Failed { FAILED_TEXT } else { DIM })).child(delivery_word(e.delivery)),
                 );
             }
             let body = match &e.msg.body {

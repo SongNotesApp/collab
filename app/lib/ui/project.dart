@@ -48,7 +48,7 @@ class ProjectTab extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            if (t != null) Icon(t.talking ? Icons.record_voice_over : Icons.person, color: t.talking ? const Color(0xFF7FD19B) : dim),
+            if (t != null) Icon(t.talking ? Icons.record_voice_over : Icons.person, color: t.talking ? kJade : dim),
             const SizedBox(width: 8),
             Expanded(child: Text(r.me ? '${r.name} (you)' : r.name)),
           ]),
@@ -141,7 +141,7 @@ class ProjectTab extends StatelessWidget {
         for (final l in p.links)
           ListTile(
             dense: true,
-            title: Text(l.line, style: TextStyle(color: l.live ? Colors.white : dim)),
+            title: Text(l.line, style: TextStyle(color: l.live ? kText : dim)),
             trailing: l.live
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
                     TextButton(onPressed: () => home.act(() => be.showLink(l.invite)), child: const Text('Show')),

@@ -27,7 +27,7 @@ class _ChatTabState extends State<ChatTab> {
             ListTile(
               dense: true,
               title: Text(m.author, style: const TextStyle(fontSize: 12, color: dim)),
-              subtitle: Text(m.text, style: TextStyle(color: m.deleted ? dim : (m.mentionsMe ? const Color(0xFF7FD19B) : Colors.white), fontSize: 15)),
+              subtitle: Text(m.text, style: TextStyle(color: m.deleted ? dim : (m.mentionsMe ? kJade : kText), fontSize: 15)),
               trailing: m.deleted ? null : IconButton(icon: const Text('👍'), onPressed: () => h.later(() => h.be.react(m.id, '👍', true))),
             ),
         ]),

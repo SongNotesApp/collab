@@ -24,6 +24,7 @@ weirdnet-contacts.workspace = true
 weirdnet-presence.workspace = true
 weirdnet-net.workspace = true
 tokio.workspace = true
+songnotes-theme.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 weirdnet-audio-engine = { workspace = true, features = ["cpal", "pipewire"] }

@@ -8,12 +8,17 @@ import 'package:collab_app/ui/contacts.dart';
 import 'package:collab_app/ui/project.dart';
 import 'package:collab_app/ui/projects.dart';
 
-const Color bg = Color(0xFF16181D);
-const Color panel = Color(0xFF1C1F26);
-const Color accent = Color(0xFF3D6FB6);
-const Color ok = Color(0xFF2F7D4F);
-const Color no = Color(0xFF8A3A3A);
-const Color dim = Color(0xFF9AA3B2);
+import 'package:collab_app/theme/theme.dart';
+
+export 'package:collab_app/theme/theme.dart';
+
+// The shared SongNotes theme tokens (theme/tokens.dart), named for what they do here.
+const Color bg = kInk;
+const Color panel = kPanel;
+const Color accent = kCobalt;
+const Color ok = kOkSurface;
+const Color no = kRecSurface;
+const Color dim = kTextDim;
 
 /// The tabs, in order: contacts first (the plan's phone home), then projects, the selected
 /// project and its chat.
@@ -30,11 +35,7 @@ class CollabApp extends StatelessWidget {
     return MaterialApp(
       title: 'SongNotes collab',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: bg,
-        colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
-      ),
+      theme: songNotesTheme(),
       home: Home(backend: backend, platform: platform, pollInterval: pollInterval),
     );
   }
@@ -162,7 +163,7 @@ class HomeState extends State<Home> with WidgetsBindingObserver {
       key: const Key('mic-button'),
       heroTag: 'mic',
       backgroundColor: color,
-      foregroundColor: Colors.white,
+      foregroundColor: kText,
       onPressed: t.pushToTalk ? () {} : () => act(() => be.setMicMuted(!t.muted)),
       icon: Icon(icon),
       label: Text(label),

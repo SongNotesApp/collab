@@ -8,13 +8,20 @@ use collab_desktop::text::{chip_word, chunks, grant_line, link_line, link_live, 
 use collab_desktop::ui::{Action, EDITOR_LINK, Field, Focus, LinkKind, Mods, OPEN_VIEWER_LINK, Tab, Ui, VIEWER_LINK};
 use collab_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, Decorations, Div, ElementId, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, anchored, deferred, div,
-    point, prelude::*, px, rgb,
+    App, ClipboardItem, Context, CursorStyle, Decorations, Div, ElementId, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Stateful, Styled, Window, anchored,
+    deferred, div, img, point, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+
+/// The logo slot (`branding/icon.svg` at the repo root), drawn at the start of the title bar. See `branding/README.md`.
+fn logo() -> Arc<Image> {
+    static LOGO: LazyLock<Arc<Image>> =
+        LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../../../branding/icon.svg").to_vec())));
+    LOGO.clone()
+}
 use weirdnet_collab::{ConsentGrant, Ctx, Duration as ConsentDuration, Effect, Permission, RecordId, Subject};
 use weirdnet_songnotes::service::{PRESENCE_REFRESH_MS, RE_AUTH_MS, audit_line, decision_word, why_lines};
 use weirdnet_songnotes::{Activity, ConsentRequest, EDITOR, JoinLink, ProjectId, ProjectView, RoleId, UserId};
@@ -25,18 +32,22 @@ const CORNER: f32 = 12.0;
 const SIDE: f32 = 280.0;
 const MODULE: f32 = 4.0;
 
-const BG: u32 = 0x16181d;
-const BAR_BG: u32 = 0x20232a;
-const PANEL: u32 = 0x1c1f26;
-const BUTTON: u32 = 0x2b303b;
-const BUTTON_ON: u32 = 0x3d6fb6;
-const OK: u32 = 0x2f7d4f;
-const NO: u32 = 0x8a3a3a;
-const TEXT: u32 = 0xffffff;
-const DIM: u32 = 0x9aa3b2;
-const OK_TEXT: u32 = 0x7fd19b;
-const LINE: u32 = 0x333843;
-const SELECTED: u32 = 0x2a3550;
+// The colours are the shared SongNotes theme tokens (vendor/songnotes-theme), named here for what they do in this window.
+use songnotes_theme as theme;
+const BG: u32 = theme::INK;
+const BAR_BG: u32 = theme::BAR;
+const PANEL: u32 = theme::PANEL;
+const BUTTON: u32 = theme::SURFACE;
+const BUTTON_ON: u32 = theme::ACCENT_ON;
+const HOVER: u32 = theme::SURFACE_HI;
+const OK: u32 = theme::OK_SURFACE;
+const NO: u32 = theme::REC_SURFACE;
+const TEXT: u32 = theme::TEXT;
+const DIM: u32 = theme::TEXT_DIM;
+const OK_TEXT: u32 = theme::JADE;
+const FAILED_TEXT: u32 = theme::MAGENTA;
+const LINE: u32 = theme::LINE;
+const SELECTED: u32 = theme::SURFACE_HI;
 
 mod social;
 mod talk;
@@ -537,7 +548,7 @@ impl Collab {
             .items_center()
             .justify_center()
             .text_color(rgb(TEXT))
-            .hover(|s| s.bg(rgb(0x3a3f4b)))
+            .hover(|s| s.bg(rgb(HOVER)))
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(
                 MouseButton::Left,
@@ -564,7 +575,7 @@ impl Collab {
             .rounded_md()
             .text_sm()
             .bg(rgb(color))
-            .text_color(rgb(TEXT))
+            .text_color(rgb(theme::text_on(color)))
             .hover(|s| s.opacity(0.85))
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(
@@ -658,7 +669,8 @@ impl Collab {
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false))
-            .child(div().flex_1().pl(px(12.0)).text_color(rgb(DIM)).child("SongNotes collab"));
+            .child(img(logo()).flex_none().ml(px(8.0)).size(px(18.0)))
+            .child(div().flex_1().pl(px(8.0)).text_color(rgb(DIM)).child("SongNotes collab"));
         if controls.minimize {
             bar = bar.child(self.control("–", cx, |w, _| w.minimize_window()));
         }
