@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Run from a clean checkout of the tag in a neutral directory (the Dart snapshot embeds the checkout path).
 # Release build of the Android app into dist/: one apk per ABI (arm64-v8a, x86_64) for sideloading and F-Droid-style
 # installs, and the aab for Google Play.
 #
@@ -9,8 +10,13 @@
 # is made (Play refuses debug-signed bundles).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root=$(pwd)
+# Build paths are remapped so no build-machine path ends up in the native library (cargokit reads this variable, with
+# the flags separated by 0x1f).
+sep=$(printf "\037")
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$root=/build/collab${sep}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo${sep}--remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup${sep}--remap-path-prefix=$HOME=/home/user"
 ver=$(sed -n 's/^version: *\([0-9][^+ ]*\).*/\1/p' app/pubspec.yaml)
-props=app/android/key.properties
+props=$root/app/android/key.properties
 cleanup() { if [ -n "${made_props:-}" ]; then rm -f "$props"; fi; }
 trap cleanup EXIT
 if [ -n "${SONGNOTES_ANDROID_KEYSTORE:-}" ]; then
@@ -33,6 +39,7 @@ cd app
 mkdir -p ../dist
 for abi in arm64-v8a:android-arm64 x86_64:android-x64; do
   name=${abi%%:*} platform=${abi##*:}
+  rm -rf build/rust_lib_*/jniLibs build/app/intermediates/merged_native_libs build/app/intermediates/stripped_native_libs build/app/outputs # one ABI per apk, native library rebuilt
   flutter build apk --release --target-platform "$platform"
   cp build/app/outputs/flutter-apk/app-release.apk "../dist/collab-$ver-android-$name$suffix.apk"
 done
@@ -40,4 +47,5 @@ if [ -z "$suffix" ]; then
   flutter build appbundle --release --target-platform android-arm64,android-x64
   cp build/app/outputs/bundle/release/app-release.aab "../dist/collab-$ver-android.aab"
 fi
+chmod 644 ../dist/*
 ls -l ../dist/

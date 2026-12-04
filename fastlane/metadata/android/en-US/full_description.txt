@@ -1,0 +1,10 @@
+The control app for SongNotes collaboration, by Weird Brains (https://weirdbrains.com).
+
+Share a project with a link, let people in and choose their role, answer consent requests, add contacts by link or QR code, chat, and talk to the people in your session with talkback.
+
+- Projects, share links, roles and permissions
+- Contacts and messages, with a contact link and QR code
+- Talkback with push to talk and a volume for each person
+
+Free and open source (BSD-3-Clause). Source and issues: https://github.com/SongNotesApp/collab
+Website: https://songnotes.weirdbrains.com
