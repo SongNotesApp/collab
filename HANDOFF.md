@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-04: weirdnet-streaming
+
+- `collab-core` (talkback) depends on weirdnet-streaming 0.1.0 instead of weirdnet-audio-stream 0.1; the API it uses is unchanged. Also finished: the chromeless X11 work that was left uncommitted (a missing trait import and an unused one fixed; commits 6c7411b and 0105c72), and the virtual drives' click positions, which had been calibrated with the openbox title bar and are now 20 px higher (the join, chat, contacts and permissions checks all failed until then).
+- Checked: fmt, clippy `-D warnings`, workspace tests; virtual display (debug windows): `run-talk.sh` 17 (with the drum machine in collab mode), `run-chat.sh` 12, `run-contacts.sh` 17, `run-join.sh` 18, `run-permissions.sh` 17, all pass. Phone emulator: see the end of this entry.
+
 ## 2026-12-04: per-app launcher icon
 
 - `branding/icon.svg` is this app's icon (ink rounded square, logo F's smooth ring, three linked nodes in yellow and magenta). `logo-white.svg` / `logo-black.svg` are the shared note-in-the-ring mark. Android adaptive icons: ink background, `icon-foreground.svg` scaled into the safe zone, `ic_launcher_round` in the manifest. The title bar embeds `icon.svg`.

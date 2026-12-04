@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Streaming comes from the published [weirdnet-streaming](https://crates.io/crates/weirdnet-streaming) 0.1 (the successor of weirdnet-audio-stream, which collab used at 0.1).
+
 ### Added
 
 - This app's launcher icon: `branding/icon.svg` is a near-black ink rounded square, logo F's smooth jade-to-cobalt loop ring with a magenta stripe, and three linked nodes in a triangle (yellow and magenta) in the centre. The title bar draws it. `scripts/branding/apply-icon.sh` renders the Android legacy plates and the adaptive-icon foreground (`icon-foreground.svg`) plus an ink background at every density. The shared brand mark stays in `logo-white.svg` and `logo-black.svg`.

@@ -22,14 +22,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use weirdnet_audio_engine::talkback::{MicGate, MicSwitch, TalkbackControl, talkback_bus};
 use weirdnet_audio_engine::{AudioSink, AudioSource, SinkConfig, SinkHandle};
-use weirdnet_audio_stream::net::{Server as StreamServer, Subscriber, serve};
-use weirdnet_audio_stream::{Hub, Publisher, StreamEvent, StreamId, StreamInfo, SubscribeOptions};
 use weirdnet_net::{Multiaddr, Node, PeerId};
 use weirdnet_service::Client;
 use weirdnet_service::net::NetDialer;
 use weirdnet_songnotes::service::{Req, Resp, client};
 use weirdnet_songnotes::talk::{self, SAMPLE_RATE, TalkState};
 use weirdnet_songnotes::{ProjectId, UserId};
+use weirdnet_streaming::net::{Server as StreamServer, Subscriber, serve};
+use weirdnet_streaming::{Hub, Publisher, StreamEvent, StreamId, StreamInfo, SubscribeOptions};
 
 /// Samples per talkback frame (10 ms).
 pub const FRAME: usize = 480;
@@ -427,7 +427,7 @@ async fn send_voice(link: std::sync::Weak<TalkLink>, voice: Arc<ArrayQueue<f32>>
         };
         while pending.len() >= FRAME {
             let frame: Vec<f32> = pending.drain(..FRAME).collect();
-            if p.send(weirdnet_audio_stream::Frame::pcm_f32(seq, pts, 1, &frame)).is_ok() {
+            if p.send(weirdnet_streaming::Frame::pcm_f32(seq, pts, 1, &frame)).is_ok() {
                 link.sent.fetch_add(1, Ordering::Relaxed);
             }
             seq += 1;
