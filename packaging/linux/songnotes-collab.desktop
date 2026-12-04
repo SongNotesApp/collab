@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SongNotes Collab
+Comment=Run SongNotes sessions: share links, people, roles and talkback
+Exec=songnotes-collab
+Icon=songnotes-collab
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=org.songnotes.collab

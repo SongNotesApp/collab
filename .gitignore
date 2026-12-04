@@ -3,3 +3,6 @@
 /dist
 /build
 /phone-run/
+/app/android/key.properties
+*.jks
+*.keystore

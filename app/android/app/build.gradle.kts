@@ -1,7 +1,25 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing, in this order: android/key.properties (storeFile, storePassword, keyAlias, keyPassword), or the
+// SONGNOTES_ANDROID_KEYSTORE, SONGNOTES_ANDROID_KEYSTORE_PASSWORD, SONGNOTES_ANDROID_KEY_ALIAS and
+// SONGNOTES_ANDROID_KEY_PASSWORD environment variables. Neither is ever in git. With neither, a release build is
+// signed with the debug key and is only good for local testing (scripts/dist-android.sh says which one it used).
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) {
+        f.inputStream().use { load(it) }
+    } else if (System.getenv("SONGNOTES_ANDROID_KEYSTORE") != null) {
+        setProperty("storeFile", System.getenv("SONGNOTES_ANDROID_KEYSTORE"))
+        setProperty("storePassword", System.getenv("SONGNOTES_ANDROID_KEYSTORE_PASSWORD") ?: "")
+        setProperty("keyAlias", System.getenv("SONGNOTES_ANDROID_KEY_ALIAS") ?: "upload")
+        setProperty("keyPassword", System.getenv("SONGNOTES_ANDROID_KEY_PASSWORD") ?: "")
+    }
 }
 
 android {
@@ -15,25 +33,28 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.songnotes.collab"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26 // cpal's AAudio host needs API 26 (libaaudio is not in the NDK sysroot below it)
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // versionCode and versionName come from version: in pubspec.yaml (Flutter adds 1000 * ABI when splitting).
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keyProps.containsKey("storeFile")) {
+            create("release") {
+                storeFile = rootProject.file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }

@@ -1,5 +1,7 @@
 name: collab_app
 description: "SongNotes collab for Android: a Flutter UI over collab-core's driver (crates/collab-bridge)."
+homepage: https://songnotes.weirdbrains.com
+repository: https://github.com/SongNotesApp/collab
 publish_to: 'none'
 version: 0.0.1+1
 
