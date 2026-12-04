@@ -2,6 +2,10 @@
 
 Running notes, newest first.
 
+## 2026-12-04: per-app launcher icon
+
+- `branding/icon.svg` is this app's icon (ink rounded square, logo F's smooth ring, three linked nodes in yellow and magenta). `logo-white.svg` / `logo-black.svg` are the shared note-in-the-ring mark. Android adaptive icons: ink background, `icon-foreground.svg` scaled into the safe zone, `ic_launcher_round` in the manifest. The title bar embeds `icon.svg`.
+
 ## 2026-12-03: the SongNotes theme
 
 - `vendor/songnotes-theme` is a copy of the drum machine's `crates/songnotes-theme`, and `app/lib/theme/{tokens,theme}.dart` come from it too (do not edit them here: change the crate there and run its `scripts/theme/sync.sh ../collab`). The crate is a workspace member; its test fails if `app/lib/theme/tokens.dart` is stale.

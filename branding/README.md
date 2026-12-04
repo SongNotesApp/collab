@@ -1,11 +1,14 @@
 # Logo slot
 
-`icon.svg` is the one icon every target uses. Replace it with the chosen logo and run `scripts/branding/apply-icon.sh`.
+`icon.svg` is this app's launcher and title-bar icon: a near-black ink rounded square, logo F's smooth jade-to-cobalt
+(`#00C8A0` to `#0A5FD0`) loop ring with a magenta (`#FF1070`) stripe, and three linked nodes in a triangle (yellow
+`#FFE600` and magenta) in the centre. Replace it and run `scripts/branding/apply-icon.sh`.
 
 - Desktop: the title bar draws `icon.svg` (embedded at build time) before the window title.
-- Android: `scripts/branding/apply-icon.sh` renders the launcher icons (`app/android/app/src/main/res/mipmap-*/ic_launcher.png`) from it.
+- Android: `scripts/branding/apply-icon.sh` renders the legacy launcher plates from `icon.svg` and the adaptive-icon
+  foreground from `icon-foreground.svg` (ring and glyph on a transparent field, scaled into the safe zone). The
+  background layer is ink (`#0A0D14`).
 
-The working logo is a loop ring with a note in the centre, in two variants for Michael to pick from: `logo-white.svg` (white note,
-jade-to-cobalt ring, on ink; the current `icon.svg`) and `logo-black.svg` (black ring and note on the jade-to-cobalt gradient).
-The colours are the theme tokens in `vendor/songnotes-theme` (a copy from the drum machine repo, whose `branding/` has the same
-files). The collab app has no Linux packages yet; when it does, they install `icon.svg`.
+The shared brand mark is `logo-white.svg` and `logo-black.svg` (a note in the ring). The collab app has no Linux packages
+yet; when it does, they install `icon.svg`. Each SongNotes app keeps its own `branding/icon.svg`; the theme sync script
+does not copy icons.
