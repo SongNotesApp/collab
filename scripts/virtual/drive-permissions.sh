@@ -54,10 +54,10 @@ check "a viewer may not record by default, and the reason says so" waitfor "$out
 say "== the host sets an override for the stage app =="
 focus "$hw"; xdotool key ctrl+4; sleep 0.8
 shot 01-host-permissions
-click 562 296   # the second person button: the stage app (people are listed in join order)
+click 562 276   # the second person button: the stage app (people are listed in join order)
 check "a click picks the stage app" waitfor "$out/host.log" "permissions: overrides for" 20
 shot 02-host-stage-picked
-click 606 591   # the stream.record chip
+click 606 571   # the stream.record chip
 check "a click on stream.record sets allow for the stage app" waitfor "$out/host.log" "override: stream.record for .* is now allow" 30
 check "the stage app now needs the owner's consent" waitfor "$out/stage.log" "stage: needs owner's consent | a rule for this person allows it" 50
 shot 03-host-override-allow
@@ -80,10 +80,10 @@ shot 06-guest-revoked
 
 say "== the host asks why, then flips the override to deny =="
 focus "$hw"
-click 509 591   # its "?"
+click 509 571   # its "?"
 check "? names the rule that decided" waitfor "$out/host.log" "why: a rule for this person allows it (rule [^,]*, set by you)" 30
 shot 07-host-why
-click 606 591   # the stream.record chip
+click 606 571   # the stream.record chip
 check "a second click sets deny" waitfor "$out/host.log" "override: stream.record for .* is now deny" 30
 check "the stage app is denied by the rule" waitfor "$out/stage.log" "stage: denied | a rule for this person denies it" 50
 shot 08-host-deny

@@ -60,9 +60,9 @@ shot 02-guest-chat
 say "== the host reacts to the answer and deletes it =="
 focus "$hw"; sleep 1
 shot 03-host-sees-answer
-click 536 301   # 👍 on the guest's message (the second)
+click 536 281   # 👍 on the guest's message (the second)
 check "a click on 👍 reacts" waitfor "$out/host.log" "chat: reacted 👍" 30
-click 482 301   # its Delete (before the reactions, so it does not move)
+click 482 281   # its Delete (before the reactions, so it does not move)
 check "a click on Delete deletes it" waitfor "$out/host.log" "chat: deleted" 30
 gone() { for _ in $(seq 60); do grep -q '"deleted": \[' "$out/host/library.json" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 check "the deletion is saved, the message keeps its place" gone

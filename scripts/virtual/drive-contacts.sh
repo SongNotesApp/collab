@@ -62,12 +62,12 @@ check "both are listed online in the directory" waitfor "$out/Ana.log" "online: 
 sleep 1.5; shot 02-ana-conversation
 
 say "== Ana invites Bob to Jam from the conversation; he joins from the card =="
-click 421 641   # "Jam" under "Invite as Editor to:"
+click 421 621   # "Jam" under "Invite as Editor to:"
 check "a click on Jam sends the invite" waitfor "$out/Ana.log" "invite: sent for" 50
 check "Bob is told about the invite" waitfor "$out/Bob.log" "invite: Ana invited you to Jam as Editor" 50
 focus "$bw"; sleep 1.5; shot 03-bob-card
 sleep 0.5; shot 03b-bob-card-title
-click 595 829   # Join, first on the card
+click 595 809   # Join, first on the card
 check "a click on Join gets him in" waitfor "$out/Bob.log" "join: in as Editor" 80
 sleep 1.5; shot 04-bob-in
 check "Ana's message to Bob shows read" readd

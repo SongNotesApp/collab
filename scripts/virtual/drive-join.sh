@@ -61,7 +61,7 @@ shot 04-guest-waiting
 focus "$hw"
 sleep 0.5
 shot 05-host-sees-request
-xdotool mousemove 669 226 click 1
+xdotool mousemove 669 206 click 1
 two_links() { for _ in $(seq 50); do [ "$(grep -c "collab: link:" "$out/host.log")" = 2 ] && return 0; sleep 0.1; done; return 1; }
 check "a mouse click on the open-link button makes a second link" two_links
 sleep 0.3
@@ -85,9 +85,9 @@ shot 08-guest-people
 say "== C3: role change, activity, remove =="
 focus "$hw"
 changed=$(date +%s%N)
-xdotool mousemove 742 323 click 1; sleep 0.5
+xdotool mousemove 742 303 click 1; sleep 0.5
 shot 08b-host-role-list
-xdotool mousemove ${EDITOR_X:-742} ${EDITOR_Y:-350} click 1
+xdotool mousemove ${EDITOR_X:-742} ${EDITOR_Y:-330} click 1
 check "picking Editor from the role list makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
 check "the role change reaches the guest app within the re-authorisation interval (5 s) plus a second" waitfor "$out/guest.log" "is now Editor" 60
 say "role change seen by the guest after $(( ($(date +%s%N) - changed) / 1000000 )) ms"
@@ -96,7 +96,7 @@ shot 09-host-activity
 focus "$gw"; xdotool key ctrl+3; sleep 0.5
 shot 10-guest-activity
 focus "$hw"; xdotool key ctrl+2; sleep 0.5
-xdotool mousemove 840 323 click 1
+xdotool mousemove 840 303 click 1
 check "a click on Remove removes the guest" waitfor "$out/host.log" "collab: Removed" 30
 check "the guest app hears it was removed" waitfor "$out/guest.log" "You were removed" 70
 sleep 0.5
