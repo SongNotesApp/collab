@@ -3,7 +3,7 @@ description: "SongNotes collab for Android: a Flutter UI over collab-core's driv
 homepage: https://songnotes.weirdbrains.com
 repository: https://github.com/SongNotesApp/collab
 publish_to: 'none'
-version: 0.0.1+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.14.0
