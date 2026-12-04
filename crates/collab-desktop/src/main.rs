@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: None,
+            titlebar: window_titlebar(),
             window_decorations: Some(WindowDecorations::Client),
             window_min_size: Some(size(px(720.0), px(480.0))),
             app_id: Some("org.songnotes.collab".into()),
@@ -147,6 +147,7 @@ fn talk_devices() -> Result<TalkDevices, String> {
     let host = std::env::var("COLLAB_AUDIO").unwrap_or_default();
     let out: Option<Box<dyn weirdnet_audio_engine::AudioSink>> = match host.as_str() {
         "none" => None,
+        #[cfg(target_os = "linux")]
         "pipewire" => Some(Box::new(CpalSink::pipewire().map_err(|e| e.to_string())?)),
         _ => Some(Box::new(CpalSink::new())),
     };
@@ -155,6 +156,7 @@ fn talk_devices() -> Result<TalkDevices, String> {
         "tone" => Some(Box::new(collab_core::talk::LoopSource::tone())),
         f if f.starts_with("file:") => Some(Box::new(collab_core::talk::LoopSource::wav(std::path::Path::new(&f[5..]))?)),
         _ if host == "none" => None,
+        #[cfg(target_os = "linux")]
         _ if host == "pipewire" => match CpalSource::pipewire() {
             Ok(s) => Some(Box::new(s)),
             Err(e) => {
@@ -165,4 +167,21 @@ fn talk_devices() -> Result<TalkDevices, String> {
         _ => Some(Box::new(CpalSource::new())),
     };
     Ok((mic, out))
+}
+
+/// No system title bar: the app draws its own. On macOS the window keeps its native buttons, so they are moved off screen and the
+/// app's buttons (top left, the traditional order) take their place.
+fn window_titlebar() -> Option<gpui::TitlebarOptions> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(gpui::TitlebarOptions {
+            title: None,
+            appears_transparent: true,
+            traffic_light_position: Some(gpui::point(gpui::px(-100.0), gpui::px(-100.0))),
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
 }
