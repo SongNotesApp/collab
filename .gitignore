@@ -6,3 +6,4 @@
 /app/android/key.properties
 *.jks
 *.keystore
+store-shots-out/

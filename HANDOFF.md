@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-05: store screenshots
+
+- `scripts/store-shots/` (see its README): Play phone set from the headless emulator and App Store 6.9-inch iPhone and 13-inch iPad sets from the iOS Simulator, over demo data (`app/integration_test/demo_backend.dart`, so no network or peer), captioned versions, feature graphic and icon, in fastlane's layout. Raw captures are in `store-shots/raw/`. No Play tablet sets: the app has no tablet layout.
+- `main.dart` loads the Rust library from the process on iOS (`ExternalLibrary.process`): frb's default loader looks for a framework that does not exist because the library is linked into the app. The simulator build itself needed no fix here (collab has no signalsmith-stretch).
+
 ## 2026-12-04: the iOS app
 
 - `app/ios` (Flutter 3.50), bundle id com.weirdbrains.songnotes.collab (app.songnotes.* is held by a free personal team), team VN3DD67MWN with automatic signing. `app/rust_builder/ios` builds the bridge crate with cargokit as a static library (frameworks AudioToolbox, AVFoundation, CoreAudio, Security, SystemConfiguration and libc++).

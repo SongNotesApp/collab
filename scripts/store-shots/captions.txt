@@ -1,0 +1,7 @@
+# raw file name (without .png)|marketing headline (one or two short lines, `\n` breaks a line)
+01-project-talkback|Talk to your\nsession live
+02-join-and-consent|You decide who\njoins and records
+03-projects|All your projects\nin one place
+04-chat|Chat with the\nwhole session
+05-contacts|Add people by\nlink or QR
+06-direct-message|Invite friends\nto play
