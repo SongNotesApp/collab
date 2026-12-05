@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- An iOS build of the phone app (com.weirdbrains.songnotes.collab), built on a Mac with `scripts/dist-ios.sh` and shipped through App Store Connect and TestFlight rather than as a GitHub download.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

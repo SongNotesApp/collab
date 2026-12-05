@@ -101,7 +101,7 @@ assets = ["collab-{version}-x86_64-pc-windows-msvc.zip", "collab-{version}-x86_6
 
 [[platforms]]
 os = "ios"
-opt_out = "no iOS build is set up for this release (the apps ship on Linux, Windows, macOS and Android)"
+opt_out = "iOS ships through App Store Connect and TestFlight (scripts/dist-ios.sh on a Mac), not as a GitHub asset"
 
 [[platforms]]
 os = "freebsd"

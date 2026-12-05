@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-04: the iOS app
+
+- `app/ios` (Flutter 3.50), bundle id com.weirdbrains.songnotes.collab (app.songnotes.* is held by a free personal team), team VN3DD67MWN with automatic signing. `app/rust_builder/ios` builds the bridge crate with cargokit as a static library (frameworks AudioToolbox, AVFoundation, CoreAudio, Security, SystemConfiguration and libc++).
+- `scripts/dist-ios.sh [export|upload]`: unsigned archive, then an App Store export that signs it (no registered device needed). Upload needs the App Store Connect app record. The simulator build fails in signalsmith-stretch's bindgen (the `ios-sim` triple), device builds work.
+
 ## 2026-12-04: the version shows in the app
 
 - Ask: "There should also be a version that shows on the app, to help us know what version is installed." The desktop title bar has `v1.0.1 · 1a2b3c4` small after "SongNotes collab", with an About tooltip (`About: SongNotes collab 1.0.1 · build 1a2b3c4`); the phone's top bar ends with it (long-press for About). `--version` prints `collab 1.0.1 (1a2b3c4)`.
