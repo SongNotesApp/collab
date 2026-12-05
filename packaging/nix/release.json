@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "x86_64-linux": {
-    "url": "https://github.com/SongNotesApp/collab/releases/download/v1.2.0/collab-1.2.0-x86_64-unknown-linux-gnu.tar.gz",
-    "sha256": "f895e19c01889684a827d0fa1bfad8a4916cf4634af77550b20eb32d67aa7a39"
+    "url": "https://github.com/SongNotesApp/collab/releases/download/v1.3.0/collab-1.3.0-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "e1a22b7789f261d9fcd75830542584afe4c96a397d9500fdc490715304d900e9"
   }
 }
