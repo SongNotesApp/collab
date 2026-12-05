@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1050467561;
+  int get rustContentHash => -389275143;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -149,6 +149,10 @@ abstract class RustLibApi extends BaseApi {
   List<Notice> crateApiTakeNotices();
 
   void crateApiTypeVolume({required String user, required String text});
+
+  String crateApiVersionAbout();
+
+  String crateApiVersionLabel();
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -965,6 +969,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiTypeVolumeConstMeta =>
       const TaskConstMeta(debugName: "type_volume", argNames: ["user", "text"]);
+
+  @override
+  String crateApiVersionAbout() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVersionAboutConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVersionAboutConstMeta =>
+      const TaskConstMeta(debugName: "version_about", argNames: []);
+
+  @override
+  String crateApiVersionLabel() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVersionLabelConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVersionLabelConstMeta =>
+      const TaskConstMeta(debugName: "version_label", argNames: []);
 
   @protected
   String dco_decode_String(dynamic raw) {

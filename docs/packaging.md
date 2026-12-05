@@ -16,6 +16,16 @@ Packages: `songnotes-collab` (desktop entry and icons) and `songnotes-collab-sta
 `collab-VERSION-x86_64-unknown-linux-gnu.tar.gz` and `.zip` (with a user-level `install.sh`). nfpm configs are in `packaging/nfpm/`.
 Every binary is smoke-tested with `--version` in each package. Build paths are remapped, so no build-machine path ends up in the binary.
 
+### The version the app shows
+
+Each app shows its version small in the header (desktop: by the title, with an About tooltip; phone: at the right of the top bar,
+tap and hold for About) and prints it with `--version`. A `build.rs` in the app crate stamps it: the Cargo version, then the short commit
+hash when the crate is built from its own git checkout (`v1.0.1 · 1a2b3c4`), `-dirty` when tracked files have uncommitted changes, and
+`dev` for a debug build. A build without the repository's `.git` (a source tarball, no git installed, or a tarball unpacked inside some
+other repository such as a packaging checkout) shows the plain version (`v1.0.1`); set `SONGNOTES_GIT_HASH` to stamp a known commit
+anyway. Release builds come from a clean tag checkout, so they show `v1.0.1 · <hash>`; `--version` still starts with the name and the
+version, which the package smoke tests read.
+
 ## Android
 
 `scripts/dist-android.sh` builds one apk per ABI (arm64-v8a, x86_64) and the aab for Google Play into `dist/`. It signs with the release

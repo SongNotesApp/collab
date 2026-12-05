@@ -5,4 +5,5 @@
 
 pub use collab_core::{paths, text};
 pub mod ui;
+pub mod version;
 pub mod window;

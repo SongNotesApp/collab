@@ -187,6 +187,10 @@ class FakeBackend implements CollabBackend {
       ];
   @override
   Future<void> muteMic(String? user, bool m) async => calls.add('mute mic $user $m');
+  @override
+  String versionLabel() => 'v9.9.9 · fake';
+  @override
+  String versionAbout() => '9.9.9 · build fake';
 }
 
 Future<(FakeBackend, FakePlatform)> pump(WidgetTester t, {FakeBackend? be}) async {
@@ -198,6 +202,13 @@ Future<(FakeBackend, FakePlatform)> pump(WidgetTester t, {FakeBackend? be}) asyn
 }
 
 void main() {
+  testWidgets('the build\'s version shows small in the header, with About on a long press', (t) async {
+    await pump(t);
+    expect(find.text('v9.9.9 · fake'), findsOneWidget);
+    final tip = t.widget<Tooltip>(find.ancestor(of: find.byKey(const Key('version')), matching: find.byType(Tooltip)));
+    expect(tip.message, 'About: SongNotes collab 9.9.9 · build fake');
+  });
+
   testWidgets('a selected project opens on its tab with the mic button first, muted', (t) async {
     final (be, _) = await pump(t);
     expect(find.text('Unmute mic'), findsOneWidget);

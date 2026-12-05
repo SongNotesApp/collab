@@ -572,3 +572,16 @@ pub fn mute_mic(user: Option<String>, muted: bool) -> Result<(), String> {
     let d = host::driver()?;
     block(d.mute_mic(user.as_deref(), muted))
 }
+
+/// The small version text the phone shows: `v1.0.1 · 1a2b3c4` (see the crate's build.rs).
+#[frb(sync)]
+pub fn version_label() -> String {
+    crate::version::LABEL.to_string()
+}
+
+/// The About text for the version: `1.0.1 · build 1a2b3c4`, with uncommitted changes or a dev
+/// build said.
+#[frb(sync)]
+pub fn version_about() -> String {
+    crate::version::ABOUT.to_string()
+}

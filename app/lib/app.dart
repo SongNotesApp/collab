@@ -69,6 +69,9 @@ class HomeState extends State<Home> with WidgetsBindingObserver {
 
   CollabBackend get be => widget.backend;
 
+  /// The build's version text and its About text (they do not change while the app runs).
+  late final String version = be.versionLabel(), about = be.versionAbout();
+
   @override
   void initState() {
     super.initState();
@@ -195,6 +198,15 @@ class HomeState extends State<Home> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
+        actions: [
+          Tooltip(
+            message: 'About: SongNotes collab $about',
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Text(version, key: const Key('version'), style: const TextStyle(color: dim, fontSize: 11)),
+            ),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(22),
           child: Padding(

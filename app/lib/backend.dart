@@ -57,6 +57,10 @@ abstract class CollabBackend {
   void typeVolume(String user, String text);
   List<api.RoleChoice> assignableRoles();
   Future<void> muteMic(String? user, bool muted);
+
+  /// The small version text (`v1.0.1 · 1a2b3c4`) and its About text, stamped when the Rust side was built.
+  String versionLabel();
+  String versionAbout();
 }
 
 /// The real engine, through flutter_rust_bridge.
@@ -123,4 +127,8 @@ class RustBackend implements CollabBackend {
   List<api.RoleChoice> assignableRoles() => api.assignableRoles();
   @override
   Future<void> muteMic(String? user, bool muted) => api.muteMic(user: user, muted: muted);
+  @override
+  String versionLabel() => api.versionLabel();
+  @override
+  String versionAbout() => api.versionAbout();
 }

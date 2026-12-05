@@ -7,6 +7,7 @@ mod host;
 
 pub mod api;
 mod frb_generated;
+pub mod version;
 
 /// The JavaVM context step. cpal's AAudio host reads the Android context through `ndk_context`,
 /// and nothing in a Flutter app sets it. `MainActivity` calls this once with its Context, before

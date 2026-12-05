@@ -46,11 +46,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let link = match args.as_slice() {
         [] => None,
         [f] if f == "--version" || f == "-V" => {
-            println!("collab {}", env!("CARGO_PKG_VERSION"));
+            println!("collab {}", collab_desktop::version::LONG);
             return Ok(());
         }
         [f] if f == "--help" || f == "-h" => {
-            println!("collab {}\n{USAGE}", env!("CARGO_PKG_VERSION"));
+            println!("collab {}\n{USAGE}", collab_desktop::version::LONG);
             return Ok(());
         }
         [l] if l.starts_with("weirdnet-songnotes://") => Some(l.clone()),
