@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- Text fields (title, link, chat, direct messages, contact link, volume) have a real caret: Left and Right move it (Ctrl by word), Home, End, Delete and Backspace edit at it, a click places it, Shift selects, Ctrl+A selects all inside a field (it still approves outside one), and copy, cut and paste work.
+
 ### Added
 
 - An iOS build of the phone app (com.weirdbrains.songnotes.collab), built on a Mac with `scripts/dist-ios.sh` and shipped through App Store Connect and TestFlight rather than as a GitHub download.

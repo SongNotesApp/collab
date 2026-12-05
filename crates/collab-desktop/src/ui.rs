@@ -1,11 +1,16 @@
 //! The window's own state and its keyboard, kept free of GPUI so it is tested here.
+use songnotes_theme::edit::{self, Caret, Rules};
 use weirdnet_collab::Approval;
 use weirdnet_songnotes::{EDITOR, VIEWER};
 
-/// A one-line text field.
+/// What a field takes: any printable character.
+const ANY: Rules = Rules::any(4096);
+
+/// A one-line text field with a caret (the behaviour is `songnotes_theme::edit`, shared by every SongNotes app).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Field {
     text: String,
+    caret: Caret,
 }
 
 impl Field {
@@ -14,24 +19,53 @@ impl Field {
         &self.text
     }
 
-    /// Type or paste text; line breaks become spaces.
-    pub fn insert(&mut self, s: &str) {
-        self.text.extend(s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control()));
+    /// The caret and the other end of the selection.
+    pub fn caret(&self) -> Caret {
+        self.caret
     }
 
-    /// Delete the last character.
+    /// Type or paste text at the caret (in place of a selection); line breaks become spaces.
+    pub fn insert(&mut self, s: &str) {
+        for c in s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).filter(|c| !c.is_control()) {
+            self.caret.insert(&mut self.text, c, &ANY);
+        }
+    }
+
+    /// Delete the character before the caret, or the selection.
     pub fn backspace(&mut self) {
-        self.text.pop();
+        edit::key(&mut self.text, &mut self.caret, "backspace", &ANY);
+    }
+
+    /// A caret key, as a chord (`"left"`, `"shift+end"`, `"ctrl+a"`, `"delete"`).
+    pub fn key(&mut self, chord: &str) {
+        edit::key(&mut self.text, &mut self.caret, chord, &ANY);
+    }
+
+    /// Puts the caret at character `at` (a click); `extend` keeps the selection's other end.
+    pub fn place(&mut self, at: usize, extend: bool) {
+        self.caret.set(&self.text, at, extend);
+    }
+
+    /// The selected text, for copy and cut.
+    pub fn selection(&self) -> Option<String> {
+        self.caret.selection(&self.text)
+    }
+
+    /// Removes the selection (cut).
+    pub fn delete_selection(&mut self) -> bool {
+        self.caret.delete_selection(&mut self.text)
     }
 
     /// Take the text, trimmed, leaving the field empty.
     pub fn take(&mut self) -> String {
+        self.caret = Caret::default();
         std::mem::take(&mut self.text).trim().to_string()
     }
 
-    /// Replace the text.
+    /// Replace the text, the caret at its end.
     pub fn set(&mut self, s: &str) {
         self.text.clear();
+        self.caret = Caret::default();
         self.insert(s);
     }
 }
@@ -180,8 +214,34 @@ impl Ui {
         self.focus = Focus::Volume;
     }
 
+    /// The focused field, for drawing and for a click that places its caret.
+    pub fn focused(&mut self) -> Option<&mut Field> {
+        self.field()
+    }
+
+    /// The selected text of the focused field (copy).
+    pub fn selection(&mut self) -> Option<String> {
+        self.field().and_then(|f| f.selection())
+    }
+
+    /// Cuts the selected text of the focused field: returns it.
+    pub fn cut(&mut self) -> Option<String> {
+        let f = self.field()?;
+        let s = f.selection()?;
+        f.delete_selection();
+        Some(s)
+    }
+
     /// A key went down. `key` is GPUI's key name, `typed` the character it types, if any.
     pub fn key(&mut self, key: &str, typed: Option<&str>, m: Mods) -> Option<Action> {
+        // in a field Ctrl+A selects all and Ctrl with the arrows, Home and End move the caret by word or to the ends
+        if m.ctrl && matches!(key, "a" | "left" | "right" | "home" | "end") && self.focus != Focus::None {
+            let chord = format!("ctrl+{}{key}", if m.shift { "shift+" } else { "" });
+            if let Some(f) = self.field() {
+                f.key(&chord);
+            }
+            return None;
+        }
         if m.ctrl {
             return match (key, m.shift) {
                 ("n", _) => {
@@ -225,7 +285,7 @@ impl Ui {
         if let Some(f) = self.field() {
             match key {
                 "escape" => self.focus = Focus::None,
-                "backspace" => f.backspace(),
+                "backspace" | "delete" | "left" | "right" | "home" | "end" => f.key(&if m.shift { format!("shift+{key}") } else { key.to_string() }),
                 "enter" => {
                     let t = f.take();
                     if focus != Focus::Chat && focus != Focus::Dm {
@@ -368,5 +428,48 @@ mod tests {
         typed(&mut ui, "hello");
         assert_eq!(ui.key("enter", None, NO), Some(Action::Dm("hello".into())));
         assert_eq!(ui.focus, Focus::Dm);
+    }
+}
+
+#[cfg(test)]
+mod caret_tests {
+    use super::*;
+    const NO: Mods = Mods { ctrl: false, shift: false };
+    const CTRL: Mods = Mods { ctrl: true, shift: false };
+    const SHIFT: Mods = Mods { ctrl: false, shift: true };
+
+    #[test]
+    fn a_field_has_a_caret_that_moves_inserts_deletes_selects_and_pastes() {
+        let mut ui = Ui { focus: Focus::Chat, ..Default::default() };
+        for c in ["h", "l", "l", "o"] {
+            ui.key(c, Some(c), NO);
+        }
+        for k in ["left", "left", "left"] {
+            ui.key(k, None, NO);
+        }
+        ui.key("e", Some("e"), NO);
+        assert_eq!((ui.chat.text(), ui.chat.caret().at), ("hello", 2));
+        ui.key("delete", None, NO);
+        assert_eq!(ui.chat.text(), "helo", "Delete takes the one after the caret");
+        ui.key("home", None, NO);
+        ui.key("delete", None, NO);
+        assert_eq!(ui.chat.text(), "elo");
+        ui.key("end", None, SHIFT);
+        assert_eq!(ui.selection().as_deref(), Some("elo"), "Shift+End selects to the end");
+        assert_eq!(ui.cut().as_deref(), Some("elo"));
+        assert_eq!(ui.chat.text(), "");
+        ui.chat.insert("one two\nthree");
+        ui.key("left", None, CTRL);
+        assert_eq!(ui.chat.caret().at, 8, "Ctrl+Left to the start of the word");
+        assert_eq!(ui.key("a", None, CTRL), None, "Ctrl+A in a field selects all, it does not approve");
+        assert_eq!(ui.selection().as_deref(), Some("one two three"));
+        ui.chat.insert("x");
+        assert_eq!(ui.chat.text(), "x", "typing replaces the selection");
+        ui.chat.place(0, false);
+        ui.key("y", Some("y"), NO);
+        assert_eq!(ui.chat.text(), "yx", "a click placed the caret");
+        // outside a field Ctrl+A still approves
+        ui.focus = Focus::None;
+        assert_eq!(ui.key("a", None, CTRL), Some(Action::ApproveFirst));
     }
 }

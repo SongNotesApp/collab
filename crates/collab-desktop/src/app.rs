@@ -2,6 +2,7 @@
 //! on the right. It forwards events to collab-core and draws what the library says; the rules it
 //! follows are in the library and in `collab_desktop::ui`, tested there.
 
+use crate::caret::{caret_text, index_at};
 use collab_core::net::now_ms;
 use collab_core::{JoinError, Net, Opened, Qr, Shared, Standing};
 use collab_desktop::text::{chip_word, chunks, grant_line, link_line, link_live, next_override, override_word, role_name, short_id};
@@ -72,6 +73,8 @@ pub struct Parts {
 }
 
 pub struct Collab {
+    /// Where the focused field's text was last laid out (for a click that places the caret).
+    field_bounds: gpui::Bounds<gpui::Pixels>,
     shared: Arc<Shared>,
     net: Arc<Net>,
     rt: tokio::runtime::Handle,
@@ -136,6 +139,7 @@ impl Collab {
             message: None,
             seen_rev: 0,
             bar_pressed: false,
+            field_bounds: Default::default(),
             link_addrs: std::env::var("COLLAB_LINK_ADDRS").is_ok_and(|v| v == "1"),
             perm_person: None,
             why: None,
@@ -647,14 +651,21 @@ impl Collab {
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     window.focus(&this.focus, cx);
+                    if this.ui.focus == which {
+                        let bounds = this.field_bounds;
+                        if let Some(f) = this.ui.focused() {
+                            let at = index_at(f.text(), ev.position.x, bounds, window);
+                            f.place(at, ev.modifiers.shift);
+                        }
+                    }
                     this.ui.focus = which;
                     cx.notify();
                 }),
             )
-            .child(if focused { format!("{text}▏") } else { text })
+            .child(if focused { caret_text(f.text(), f.caret(), cx, |this: &mut Self, b| this.field_bounds = b) } else { text.into_any_element() })
     }
 
     fn heading(s: impl Into<SharedString>) -> Div {
@@ -1467,7 +1478,16 @@ impl Render for Collab {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
-                let m = Mods { ctrl: k.modifiers.control, shift: k.modifiers.shift };
+                let m = Mods { ctrl: k.modifiers.control || k.modifiers.platform, shift: k.modifiers.shift };
+                // copy and cut with a selection in a field are the field's, not the link's
+                if m.ctrl && matches!(k.key.as_str(), "c" | "x") {
+                    let sel = if k.key == "x" { this.ui.cut() } else { this.ui.selection() };
+                    if let Some(sel) = sel {
+                        cx.write_to_clipboard(ClipboardItem::new_string(sel));
+                        cx.notify();
+                        return;
+                    }
+                }
                 if let Some(a) = this.ui.key(&k.key, k.key_char.as_deref(), m) {
                     this.act(a, cx);
                 }

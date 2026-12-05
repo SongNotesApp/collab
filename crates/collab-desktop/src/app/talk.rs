@@ -2,6 +2,7 @@
 //! hear, and for each person a talking light, a volume and a mute for you; with `mic.manage` (the
 //! host) a mic mute per person and for everyone.
 use super::{BUTTON, BUTTON_ON, Collab, DIM, LINE, NO, OK, OK_TEXT, TEXT, eid};
+use crate::caret::caret_text;
 use collab_core::net::now_ms;
 use collab_core::text::{MAX_VOLUME, volume_percent};
 use collab_desktop::ui::Focus;
@@ -249,7 +250,16 @@ impl Collab {
     /// The volume as a typed percentage: click it, type, Enter applies (held to 0 to 200%), Escape leaves it.
     fn volume_field(&self, user: &UserId, gain: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = self.ui.focus == Focus::Volume && self.ui.volume_for.as_deref() == Some(user.as_str());
-        let text = if open { format!("{}▏%", self.ui.volume.text()) } else { volume_percent(gain) };
+        let text: gpui::AnyElement = if open {
+            div()
+                .flex()
+                .flex_row()
+                .child(caret_text(self.ui.volume.text(), self.ui.volume.caret(), cx, |this: &mut Self, b| this.field_bounds = b))
+                .child("%")
+                .into_any_element()
+        } else {
+            volume_percent(gain).into_any_element()
+        };
         let u = user.clone();
         div()
             .id(eid(format!("volume-{user}")))
@@ -263,9 +273,15 @@ impl Collab {
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     window.focus(&this.focus, cx);
+                    if this.ui.focus == Focus::Volume && this.ui.volume_for.as_deref() == Some(u.as_str()) {
+                        let at = crate::caret::index_at(this.ui.volume.text(), ev.position.x, this.field_bounds, window);
+                        this.ui.volume.place(at, ev.modifiers.shift);
+                        cx.notify();
+                        return;
+                    }
                     let pct = format!("{}", (this.gain(&u) * 100.0).round() as i32);
                     this.ui.type_volume(u.as_str(), &pct);
                     cx.notify();
