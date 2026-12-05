@@ -4,13 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-### Fixed
-
-- Text fields (title, link, chat, direct messages, contact link, volume) have a real caret: Left and Right move it (Ctrl by word), Home, End, Delete and Backspace edit at it, a click places it, Shift selects, Ctrl+A selects all inside a field (it still approves outside one), and copy, cut and paste work.
+## [1.2.0] - 2026-12-05
 
 ### Added
 
 - An iOS build of the phone app (com.weirdbrains.songnotes.collab), built on a Mac with `scripts/dist-ios.sh` and shipped through App Store Connect and TestFlight rather than as a GitHub download.
+- Store screenshots for Google Play and the App Store in fastlane layout, with captioned versions, the feature graphic and the icon.
+
+### Changed
+
+- macOS builds are signed with a Developer ID and notarized by Apple, so they open without the Gatekeeper workaround. `scripts/dist-macos.sh` signs through `scripts/macos-sign.sh` when `MACOS_SIGN_IDENTITY` is set and notarizes when `NOTARY_PROFILE` is set (see docs/packaging.md).
+
+### Fixed
+
+- Text fields (title, link, chat, direct messages, contact link, volume) have a real caret: Left and Right move it (Ctrl by word), Home, End, Delete and Backspace edit at it, a click places it, Shift selects, Ctrl+A selects all inside a field (it still approves outside one), and copy, cut and paste work.
+- iOS: the app no longer crashes at launch (the Rust library is loaded from the app itself, not from a framework that does not exist).
 
 ## [1.1.0] - 2026-12-04
 
