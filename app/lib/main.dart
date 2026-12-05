@@ -1,3 +1,5 @@
+import 'dart:io' as io;
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:collab_app/app.dart';
@@ -5,6 +7,7 @@ import 'package:collab_app/backend.dart';
 import 'package:collab_app/platform.dart';
 import 'package:collab_app/src/rust/api.dart' as api;
 import 'package:collab_app/src/rust/frb_generated.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary;
 import 'package:path_provider/path_provider.dart';
 
 // Build-time settings (`--dart-define`), for the emulator check and for trying things; a phone
@@ -23,7 +26,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // the emulator check reads the screen through the accessibility tree
   if (_semantics) SemanticsBinding.instance.ensureSemantics();
-  await RustLib.init();
+  // iOS links the Rust library into the app itself (-force_load in the pod), so its symbols are in the process; the default loader
+  // looks for a dynamic framework that does not exist and the app would stop at start.
+  await RustLib.init(externalLibrary: io.Platform.isIOS ? ExternalLibrary.process(iKnowHowToUseIt: true) : null);
   final platform = AndroidPlatform();
   // the mic permission comes before the engine opens the mic
   await platform.askPermissions();
