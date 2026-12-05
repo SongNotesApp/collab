@@ -1,7 +1,7 @@
 // Store screenshots: the app's own screens over demo data (integration_test/demo_backend.dart), so no network, no peer and no
 // real person is involved.  scripts/store-shots/android.sh (headless emulator)   scripts/store-shots/ios.sh (iOS Simulator)
 // Shots are written by test_driver/integration_test.dart to $SHOTS_OUT.
-import 'dart:io';
+import 'dart:io' as io;
 
 import 'package:collab_app/app.dart';
 import 'package:collab_app/platform.dart';
@@ -18,7 +18,7 @@ void main() {
   testWidgets('store screenshots', (tester) async {
     final be = DemoBackend();
     await tester.pumpWidget(CollabApp(backend: be, platform: FakePlatform(), pollInterval: const Duration(milliseconds: 100)));
-    if (!kIsWeb && Platform.isAndroid) await binding.convertFlutterSurfaceToImage();
+    if (!kIsWeb && io.Platform.isAndroid) await binding.convertFlutterSurfaceToImage();
     Future<void> wait([int ms = 500]) => tester.pump(Duration(milliseconds: ms));
     Future<void> shot(String name) async {
       await wait(600);
@@ -26,7 +26,7 @@ void main() {
     }
 
     Future<void> tab(String label) async {
-      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(label)).first);
+      await tester.tap(find.text(label).last); // the bottom bar comes last in the tree
       await wait(700);
     }
 
