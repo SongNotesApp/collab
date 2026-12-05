@@ -3,8 +3,8 @@
 # (collab-<ver>-<arch>-unknown-linux-gnu.tar.gz from scripts/dist-linux.sh). No Rust needed.
 # scripts/post-release.sh fills pkgver, _ver and the checksum after the release is published.
 pkgname=songnotes-collab-bin
-pkgver=1.0.1
-_ver=1.0.1
+pkgver=1.1.0
+_ver=1.1.0
 pkgrel=1
 pkgdesc="Run SongNotes sessions: share links, people, roles and talkback, desktop app, prebuilt"
 arch=('x86_64')
@@ -19,7 +19,7 @@ conflicts=('songnotes-collab' 'songnotes-collab-standalone')
 options=('!strip' '!debug')
 source_x86_64=("$_repo/releases/download/v$_ver/collab-$_ver-x86_64-unknown-linux-gnu.tar.gz")
 # From the release's SHA256SUMS.
-sha256sums_x86_64=('f0c825853aaaffb762f49d60bb614b4db7da5294d70ee5404048bf97384f09c6')
+sha256sums_x86_64=('1fa5c7ef7c2bff168c7f0fa564b7f61b6f89594e2319cf63b05edf145be2d514')
 
 package() {
   local bundle="$srcdir/collab-$_ver-$CARCH-unknown-linux-gnu"
