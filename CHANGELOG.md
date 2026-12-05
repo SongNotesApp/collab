@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Added
 
 - The version shows in the app: small after the title on the desktop (with an About tooltip) and at the right of the top bar on the phone, with the short commit hash and marks for uncommitted changes and dev builds. `--version` prints the same.
